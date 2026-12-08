@@ -9,7 +9,7 @@ export const useLineasWhatsAppCaja = (apiUrl) => {
   const consultar = useCallback(async () => {
     if (!apiUrl) return;
     try {
-      const res = await apiFetch(`${apiUrl}/omnichannel/caja/lineas-permiso`);
+      const res = await apiFetch(`${apiUrl}/omnichannel/baileys/elegibilidad`);
       if (!res.ok) { setPuedeVincular(false); return; }
       const data = await res.json();
       setPuedeVincular(data?.success === true && data?.puede_vincular === true);
