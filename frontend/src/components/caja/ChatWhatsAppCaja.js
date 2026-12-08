@@ -40,7 +40,6 @@ const ChatWhatsAppCaja = ({ apiUrl, showAlert, sonar }) => {
   const [chats, setChats] = useState([]);
   const [lineasInfo, setLineasInfo] = useState([]);
   const [lineaAbierta, setLineaAbierta] = useState(null); // null = panel cerrado
-  const [noLeidos, setNoLeidos] = useState(0);
   const [chatId, setChatId] = useState(null);
   const [detalle, setDetalle] = useState(null);
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
@@ -84,7 +83,6 @@ const ChatWhatsAppCaja = ({ apiUrl, showAlert, sonar }) => {
         sonarRef.current('mensaje');
       }
       noLeidosPrevRef.current = totalNoLeidos;
-      setNoLeidos(totalNoLeidos);
     } catch (e) { /* ante fallo de red se conserva el último estado */ }
   }, [apiUrl]);
 
