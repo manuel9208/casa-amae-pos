@@ -37,14 +37,9 @@ const FormularioAgregado = ({
           ) : (
             <select required value={nuevoItemSubReceta.sub_producto_id} onChange={e => {
               const id = e.target.value; setNuevoItemSubReceta({...nuevoItemSubReceta, sub_producto_id: id});
-              const prod = productos.find(p => String(p.id) === String(id));
-              if (prod) {
-                let u = 'PZ';
-                if (prod.opciones) {
-                  const ops = typeof prod.opciones === 'string' ? JSON.parse(prod.opciones) : prod.opciones;
-                  const opt = ops.find(o => o.categoria === 'UnidadRendimiento');
-                  if (opt) u = opt.nombre;
-                }
+              const sub = (subRecetasDisponibles || []).find(s => String(s.id) === String(id));
+              if (sub) {
+                const u = sub.unidad_rendimiento || 'PZ';
                 // 🛡️ CORRECCIÓN APLICADA TAMBIÉN PARA LAS SUB-RECETAS
                 if (u === 'KL') setUnidadConversionActiva('GR');
                 else if (u === 'LT') setUnidadConversionActiva('ML');
@@ -87,17 +82,13 @@ const FormularioAgregado = ({
             )}
           </div>
           {tipoIngresoReceta === 'subreceta' && nuevoItemSubReceta.sub_producto_id && (() => {
-            const subP = productos.find(p => String(p.id) === String(nuevoItemSubReceta.sub_producto_id));
+            const subP = (subRecetasDisponibles || []).find(s => String(s.id) === String(nuevoItemSubReceta.sub_producto_id));
             if(subP) {
-              let u = 'PZ';
-              if (subP.opciones) {
-                const ops = typeof subP.opciones === 'string' ? JSON.parse(subP.opciones) : subP.opciones;
-                const opt = ops.find(o => o.categoria === 'UnidadRendimiento');
-                if (opt) u = opt.nombre;
-              }
+              const u = subP.unidad_rendimiento || 'PZ';
+              const rend = Number(subP.rendimiento) || 1;
               return (
                 <p className="text-[10px] text-purple-600 font-bold leading-tight mt-1 pl-2 border-l-2 border-purple-300">
-                  💡 1 Olla de esta base rinde: <span className="bg-purple-100 px-1 rounded">{subP.rendimiento || 1} {u}</span>.<br/>Si usas la olla entera, escribe {subP.rendimiento || 1}.
+                  💡 1 Olla de esta base rinde: <span className="bg-purple-100 px-1 rounded">{rend} {u}</span>.<br/>Si usas la olla entera, escribe {rend}.
                 </p>
               )
             }

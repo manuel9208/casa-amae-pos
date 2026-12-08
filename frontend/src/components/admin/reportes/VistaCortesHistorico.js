@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { io } from 'socket.io-client';
+import { useSocketEmpresa } from '../../../hooks/useSocketEmpresa';
 import { CalendarDays, X, CheckSquare, Square, LayoutGrid, ListTree, FileDown, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { apiFetch } from '../../../utils/apiFetch';
 
@@ -15,6 +15,7 @@ import OrdenesRegistradas from './corte/OrdenesRegistradas';
 // 🆕 Vista Resumen + Exportación real (PDF/CSV) de Cortes
 import CorteResumen from './corte/CorteResumen';
 import { generarPDFCorte, generarCSVCorte } from './utils/exportadorCortes';
+import { armarTurnosEnVivo } from './utils/turnosEnVivo';
 
 const formaterMoneda = (monto) => "$" + Number(monto).toFixed(2);
 const getLocalHoyStr = () => {
@@ -123,7 +124,6 @@ const calcularTotalesDeVentas = (listaPedidos) => {
 
 const VistaCortesHistorico = ({ apiUrl }) => {
     const hoyStr = getLocalHoyStr();
-    const baseUrl = apiUrl.replace('/api', '');
     const [periodo, setPeriodo] = useState('dia');
     const [fechaFiltro, setFechaFiltro] = useState(hoyStr);
     const [filtroCliente, setFiltroCliente] = useState('');
@@ -145,8 +145,8 @@ const VistaCortesHistorico = ({ apiUrl }) => {
     const [vistaCorte, setVistaCorte] = useState('resumen');
     const [exportandoPDF, setExportandoPDF] = useState(false);
 
-    const cargarAuditoriaCompleta = useCallback(async () => {
-        setCargando(true);
+    const cargarAuditoriaCompleta = useCallback(async (silencioso = false) => {
+        if (!silencioso) setCargando(true);
         try {
             const [resPed, resCorte, resCompras, resUsu] = await Promise.all([
                apiFetch(`${apiUrl}/pedidos/historial?periodo=${periodo}&fecha=${fechaFiltro}`),
@@ -176,21 +176,19 @@ const VistaCortesHistorico = ({ apiUrl }) => {
                 setCortesDelDia(Array.isArray(dataC) ? dataC.sort((a, b) => a.id - b.id) : [dataC]);
             } else setCortesDelDia([]);
 
-            setCorteSeleccionadoId('global');
-        } catch (e) { console.error("Error sincronizando auditoría:", e); } 
-        finally { setCargando(false); }
+            if (!silencioso) setCorteSeleccionadoId('global');
+        } catch (e) { console.error("Error sincronizando auditoría:", e); }
+        finally { if (!silencioso) setCargando(false); }
     }, [periodo, fechaFiltro, apiUrl]);
 
     useEffect(() => { cargarAuditoriaCompleta(); setPedidoSeleccionado(null); }, [cargarAuditoriaCompleta]);
 
-    useEffect(() => {
-        if (periodo === 'dia' && fechaFiltro === hoyStr) {
-            const socket = io(baseUrl, { transports: ['websocket', 'polling'] });
-            socket.on('nuevo_pedido', () => cargarAuditoriaCompleta());
-            socket.on('pedido_actualizado', () => cargarAuditoriaCompleta());
-            return () => socket.disconnect();
-        }
-    }, [periodo, fechaFiltro, hoyStr, baseUrl, cargarAuditoriaCompleta]);
+    useSocketEmpresa({
+        apiUrl,
+        eventos: ['nuevo_pedido', 'pedido_actualizado', 'pedido_eliminado', 'corte_actualizado'],
+        alRecibir: () => cargarAuditoriaCompleta(true),
+        activo: periodo === 'dia' && fechaFiltro === hoyStr
+    });
 
     useEffect(() => {
         if (cortesDelDia && cortesDelDia.length > 0) {
@@ -200,16 +198,17 @@ const VistaCortesHistorico = ({ apiUrl }) => {
         }
     }, [cortesDelDia]);
 
+    // 🟢 Turnos abiertos suman EN VIVO por cajero_id; los cerrados respetan su corte congelado
+    const turnos = useMemo(
+        () => armarTurnosEnVivo({ cortes: cortesDelDia, pedidos, usuarios, calcular: calcularTotalesDeVentas }),
+        [cortesDelDia, pedidos, usuarios]
+    );
+
     const pedidosDelTurno = useMemo(() => {
-        if (periodo !== 'dia') return pedidos;
-        if (corteSeleccionadoId === 'global') return pedidos;
-        const corteAct = cortesDelDia.find(c => String(c.id) === String(corteSeleccionadoId));
-        if (corteAct) {
-            const ids = typeof corteAct.pedidos_incluidos === 'string' ? JSON.parse(corteAct.pedidos_incluidos) : (corteAct.pedidos_incluidos || []);
-            return pedidos.filter(p => ids.includes(p.id));
-        }
-        return [];
-    }, [pedidos, corteSeleccionadoId, cortesDelDia, periodo]);
+        if (periodo !== 'dia' || corteSeleccionadoId === 'global') return pedidos;
+        const t = turnos.find(c => String(c.id) === String(corteSeleccionadoId));
+        return t ? t._pedidos : [];
+    }, [pedidos, corteSeleccionadoId, turnos, periodo]);
 
     const pedidosOrdenadosCrono = [...pedidosDelTurno].sort((a, b) => new Date(a.fecha_creacion) - new Date(b.fecha_creacion));  
   
@@ -310,7 +309,7 @@ const VistaCortesHistorico = ({ apiUrl }) => {
 
         fondoRepartidor = cortesDelDia.reduce((s, c) => s + Number(c.fondo_repartidor || 0), 0);
     } else {
-        const cAct = cortesDelDia.find(c => String(c.id) === String(corteSeleccionadoId));
+        const cAct = turnos.find(c => String(c.id) === String(corteSeleccionadoId));
         if (cAct) {
             fondoCaja = Number(cAct.fondo_inicial || 0); fondoRepartidor = Number(cAct.fondo_repartidor || 0);
             gastosCompras = Number(cAct.total_gastos || 0); efectivoDeclaradoCaja = Number(cAct.efectivo_cajon || 0);
@@ -377,11 +376,9 @@ const VistaCortesHistorico = ({ apiUrl }) => {
     // 🆕 Desglose por Turno (Caja 1, Caja 2...) para el PDF/CSV — Opción B confirmada:
     // Fondo Inicial, Ventas Brutas, Descuentos, Gastos, Efectivo Esperado/Declarado y Diferencia.
     const desglosePorTurno = useMemo(() => {
-        if (!cortesDelDia || cortesDelDia.length === 0) return [];
-        return cortesDelDia.map((c, i) => {
-            const ids = typeof c.pedidos_incluidos === 'string' ? JSON.parse(c.pedidos_incluidos || '[]') : (c.pedidos_incluidos || []);
-            const pedidosDeEsteTurno = pedidos.filter(p => ids.includes(p.id));
-            const v = calcularTotalesDeVentas(pedidosDeEsteTurno);
+        if (!turnos || turnos.length === 0) return [];
+        return turnos.map((c, i) => {
+            const v = calcularTotalesDeVentas(c._pedidos);
 
             const fIni = Number(c.fondo_inicial || 0);
             const iEfe = Number(c.total_efectivo || 0);
@@ -394,13 +391,13 @@ const VistaCortesHistorico = ({ apiUrl }) => {
             const diferencia = efectivoEsperado - decl;
 
             return {
-                numeroTurno: i + 1, usuario: c.usuario_nombre || 'Cajero',
+                numeroTurno: i + 1, usuario: `${c.usuario_nombre || 'Cajero'}${c._enCurso ? ' (en curso)' : ''}`,
                 fondoInicial: fIni, ventasBrutas, descuentos: v.tDescuentos, ventasEfectivo: iEfe,
                 gastos: gas, efectivoEsperado, efectivoDeclarado: decl,
                 efectivoEntregado: eEnt, efectivoEnCaja: eCaj, diferencia
             };
         });
-    }, [cortesDelDia, pedidos]);
+    }, [turnos]);
 
     // 🆕 Exportación real (PDF/CSV) — SIEMPRE con el detalle completo del DÍA
     // (Global + cada Caja/Turno), sin importar la pestaña activa en pantalla.
@@ -513,7 +510,7 @@ const VistaCortesHistorico = ({ apiUrl }) => {
             </div>
 
             <TurnosCaja 
-                periodo={periodo} cortesDelDia={cortesDelDia} 
+                periodo={periodo} cortesDelDia={turnos} 
                 corteSeleccionadoId={corteSeleccionadoId} setCorteSeleccionadoId={setCorteSeleccionadoId} 
             />
 
@@ -574,7 +571,7 @@ const VistaCortesHistorico = ({ apiUrl }) => {
 
                     <div className="print-break-avoid">
                         <AuditoriaIndividual 
-                            corteSeleccionadoId={corteSeleccionadoId} cortesDelDia={cortesDelDia} formaterMoneda={formaterMoneda} 
+                            corteSeleccionadoId={corteSeleccionadoId} cortesDelDia={turnos} formaterMoneda={formaterMoneda} 
                         />
                     </div>
 

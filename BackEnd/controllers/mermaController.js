@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { SQL_MERMA_PLATILLO, SQL_MERMA_SUBRECETA } = require('../repositories/sql/explosionReceta');
 
 exports.registrarMerma = async (req, res) => {
   const { tipo, item_id, nombre_item, cantidad, costo_perdido, usuario_id, origen } = req.body;
@@ -24,9 +25,7 @@ exports.registrarMerma = async (req, res) => {
     `);
     const cantMerma = parseFloat(cantidad);
 
-    // ========================================================
     // FLUJO 1: MERMA DE INSUMO DIRECTO (sin cambios)
-    // ========================================================
     if (tipo === 'Insumo') {
       await client.query(
         'UPDATE insumos SET stock_actual = stock_actual - $1 WHERE id = $2 AND empresa_id = $3',
@@ -34,9 +33,7 @@ exports.registrarMerma = async (req, res) => {
       );
     }
 
-    // ========================================================
-    // FLUJO 2A: MERMA DE PLATILLO PREPARADO (sin cambios — sigue en "productos")
-    // ========================================================
+    // FLUJO 2A: MERMA DE PLATILLO PREPARADO (bases ahora se resuelven desde sub_recetas)
     if (tipo === 'Platillo') {
       const prodRes = await client.query('SELECT usa_stock, stock_preparado, rendimiento FROM productos WHERE id = $1 AND empresa_id = $2', [item_id, empresaId]);
       if (prodRes.rows.length > 0) {
@@ -49,74 +46,27 @@ exports.registrarMerma = async (req, res) => {
           );
         } else {
           const rendimiento = parseFloat(row.rendimiento) || 1;
-          let lotesADescontar = 0;
-          if (rendimiento <= 1) {
-            lotesADescontar = cantMerma;
-          } else {
-            lotesADescontar = cantMerma / rendimiento;
-          }
+          const lotesADescontar = rendimiento <= 1 ? cantMerma : cantMerma / rendimiento;
           if (lotesADescontar > 0) {
-            const recursiveQuery = `
-              WITH RECURSIVE Explosion AS (
-                SELECT r.insumo_id, r.sub_producto_id, (r.cantidad_usada::numeric * $1::numeric) AS qty_factor
-                FROM recetas r WHERE r.producto_id = $2 AND r.empresa_id = $3
-                UNION ALL
-                SELECT r.insumo_id, r.sub_producto_id, ((e.qty_factor / COALESCE(NULLIF(p.rendimiento::numeric, 0), 1)) * r.cantidad_usada::numeric)::numeric
-                FROM Explosion e
-                JOIN productos p ON e.sub_producto_id = p.id AND p.empresa_id = $3
-                JOIN recetas r ON r.producto_id = p.id AND r.empresa_id = $3
-                WHERE e.sub_producto_id IS NOT NULL
-              )
-              UPDATE insumos SET stock_actual = stock_actual - calc.total_descontar FROM (
-                SELECT insumo_id, SUM(qty_factor) as total_descontar FROM Explosion WHERE insumo_id IS NOT NULL GROUP BY insumo_id
-              ) calc WHERE insumos.id = calc.insumo_id AND insumos.empresa_id = $3;
-            `;
-            await client.query(recursiveQuery, [lotesADescontar, item_id, empresaId]);
+            await client.query(SQL_MERMA_PLATILLO, [lotesADescontar, item_id, empresaId]);
           }
         }
       }
     }
 
-    // ========================================================
-    // 🆕 FLUJO 2B: MERMA DE SUB-RECETA / BASE — ahora apunta a "sub_recetas"
-    // (antes consultaba erróneamente "productos", tabla que ya no se usa
-    // para sub-recetas). El motor recursivo ahora ancla por "sub_receta_id",
-    // igual patrón que ya usa recetaController.obtenerReceta.
-    // ========================================================
+    // FLUJO 2B: MERMA DE SUB-RECETA / BASE (tabla sub_recetas, bases anidadas incluidas)
     if (tipo === 'Receta') {
       const subRecetaRes = await client.query('SELECT rendimiento FROM sub_recetas WHERE id = $1 AND empresa_id = $2', [item_id, empresaId]);
       if (subRecetaRes.rows.length > 0) {
         const rendimiento = parseFloat(subRecetaRes.rows[0].rendimiento) || 1;
-        let lotesADescontar = 0;
-        if (rendimiento <= 1) {
-          lotesADescontar = cantMerma;
-        } else {
-          lotesADescontar = cantMerma / rendimiento;
-        }
+        const lotesADescontar = rendimiento <= 1 ? cantMerma : cantMerma / rendimiento;
         if (lotesADescontar > 0) {
-          const recursiveQuerySubReceta = `
-            WITH RECURSIVE Explosion AS (
-              SELECT r.insumo_id, r.sub_producto_id, (r.cantidad_usada::numeric * $1::numeric) AS qty_factor
-              FROM recetas r WHERE r.sub_receta_id = $2 AND r.empresa_id = $3
-              UNION ALL
-              SELECT r.insumo_id, r.sub_producto_id, ((e.qty_factor / COALESCE(NULLIF(p.rendimiento::numeric, 0), 1)) * r.cantidad_usada::numeric)::numeric
-              FROM Explosion e
-              JOIN productos p ON e.sub_producto_id = p.id AND p.empresa_id = $3
-              JOIN recetas r ON r.producto_id = p.id AND r.empresa_id = $3
-              WHERE e.sub_producto_id IS NOT NULL
-            )
-            UPDATE insumos SET stock_actual = stock_actual - calc.total_descontar FROM (
-              SELECT insumo_id, SUM(qty_factor) as total_descontar FROM Explosion WHERE insumo_id IS NOT NULL GROUP BY insumo_id
-            ) calc WHERE insumos.id = calc.insumo_id AND insumos.empresa_id = $3;
-          `;
-          await client.query(recursiveQuerySubReceta, [lotesADescontar, item_id, empresaId]);
+          await client.query(SQL_MERMA_SUBRECETA, [lotesADescontar, item_id, empresaId]);
         }
       }
     }
 
-    // ========================================================
     // 3. REGISTRAR LA MERMA EN LA TABLA HISTÓRICA (sin cambios)
-    // ========================================================
     const insertRes = await client.query(
       `INSERT INTO reporte_mermas (tipo, item_id, nombre_item, cantidad, costo_perdido, usuario_id, origen, empresa_id)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,

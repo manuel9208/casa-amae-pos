@@ -2,6 +2,16 @@ const db = require('../config/db');
 const nodemailer = require('nodemailer');
 const { sanitizarCliente } = require('../utils/sanitizarCliente'); // 🔒 el propio cliente nunca recibe su NIP/códigos
 const { emitirTokenCanje } = require('../utils/sesionTokenCliente');
+const ClienteRepository = require('../repositories/cliente.repository');
+const AvisoPrivacidadRepository = require('../repositories/avisoPrivacidad.repository');
+const { verificarToken } = require('../utils/sesionToken');
+
+// 🔏 Personal con sesión de ESTA empresa: nunca acepta el aviso por el cliente
+const esPersonalDeEmpresa = (req) => {
+  const cab = String(req.headers.authorization || '');
+  const datos = cab.startsWith('Bearer ') ? verificarToken(cab.slice(7).trim()) : null;
+  return Boolean(datos && Number(datos.eid) === Number(req.empresa_id));
+};
 
 // 🔒 Anti fuerza bruta del NIP (4 dígitos): 5 fallos por cliente y empresa cada 15 min (memoria del proceso)
 const intentosNip = new Map();
@@ -11,15 +21,36 @@ const VENTANA_NIP_MS = 15 * 60 * 1000;
 exports.registrar = async (req, res) => {
   const { telefono, nombre, apellido, correo, fecha_nacimiento, nip, direccion } = req.body;
   const { empresa_id } = req; // 🆕 TENANT
+  const aceptaAviso = req.body.acepta_aviso === true && !esPersonalDeEmpresa(req); // 🔏 solo el titular
+  const client = await db.connect();
   try {
-    const result = await db.query(
+    await client.query('BEGIN');
+    const result = await client.query(
       'INSERT INTO clientes (telefono, nombre, apellido, correo, fecha_nacimiento, nip, direccion, empresa_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *', // 🆕 TENANT
       [ telefono, nombre, apellido || '', correo || null, fecha_nacimiento || null, nip || '0000', direccion || null, empresa_id ]
     );
-    res.json({ cliente: result.rows[0] });
+    const cliente = result.rows[0];
+
+    if (aceptaAviso) {
+      const vigente = await AvisoPrivacidadRepository.obtenerVigente({ empresaId: empresa_id, client });
+      const version = vigente ? vigente.version : null;
+      await AvisoPrivacidadRepository.guardarDecision({ empresaId: empresa_id, client, clienteId: cliente.id, acepta: true, version });
+      await AvisoPrivacidadRepository.registrarHistorial({
+        empresaId: empresa_id, client, clienteId: cliente.id, accion: 'acepto', version,
+        ip: String(req.ip || '').slice(0, 64),
+        userAgent: String(req.headers['user-agent'] || '').slice(0, 255)
+      });
+      Object.assign(cliente, { aviso_privacidad_aceptado: true, aviso_privacidad_version: version });
+    }
+
+    await client.query('COMMIT');
+    res.json({ cliente });
   } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error("Error al registrar cliente:", error);
     res.status(500).json({ error: 'Ese número ya está registrado o hubo un error' });
+  } finally {
+    client.release();
   }
 };
 
@@ -333,43 +364,16 @@ exports.obtenerClientePorId = async (req, res) => {
 // 🔍 NUEVO: Buscador optimizado en servidor (reemplaza la descarga masiva del frontend)
 exports.buscarClientes = async (req, res) => {
   const { empresa_id } = req;
-  const termino = String(req.query.q || '').trim();
+  const termino = String(req.query.q || '').trim().slice(0, 60);
   if (termino.length < 2) return res.json({ registrados: [], invitados: [] });
 
   try {
-    const terminos = termino.split(/\s+/).filter(Boolean).slice(0, 5);
-    const valores = terminos.map(t => `%${t}%`);
-    const empresaPos = valores.length + 1;
-
-    // 1. Clientes registrados (match por nombre+apellido o teléfono)
-    const condicionesCliente = terminos.map((_, i) =>
-      `(LOWER(COALESCE(nombre,'') || ' ' || COALESCE(apellido,'')) LIKE LOWER($${i + 1}) OR COALESCE(telefono::text, '') LIKE $${i + 1})`
-    ).join(' AND ');
-
-    const registradosRes = await db.query(
-      `SELECT id, nombre, apellido, telefono, direccion, puntos
-       FROM clientes
-       WHERE ${condicionesCliente} AND empresa_id = $${empresaPos}
-       ORDER BY id DESC
-       LIMIT 8`,
-      [...valores, empresa_id]
-    );
-
-    // 2. Historial de invitados (sin cliente_id) — excluye el carrito pesado y limita resultados
-    const condicionesPedido = terminos.map((_, i) =>
-      `LOWER(COALESCE(p.direccion_entrega,'')) LIKE LOWER($${i + 1})`
-    ).join(' AND ');
-
-    const invitadosRes = await db.query(
-      `SELECT p.direccion_entrega
-      FROM pedidos p
-      WHERE p.cliente_id IS NULL AND (${condicionesPedido}) AND p.empresa_id = $${empresaPos}
-      ORDER BY p.id DESC
-      LIMIT 30`,
-      [...valores, empresa_id]
-    );
-
-    res.json({ registrados: registradosRes.rows, invitados: invitadosRes.rows });
+    const terminos = termino.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 5);
+    const [registrados, invitados] = await Promise.all([
+      ClienteRepository.buscarRegistrados({ empresaId: empresa_id, terminos }),
+      ClienteRepository.buscarInvitados({ empresaId: empresa_id, terminos })
+    ]);
+    res.json({ registrados, invitados });
   } catch (error) {
     console.error("Error al buscar clientes:", error);
     res.status(500).json({ error: 'Error al buscar clientes' });
@@ -404,6 +408,25 @@ exports.actualizarCliente = async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Error al actualizar cliente' });
+  }
+};
+
+// 🔒 Consentimiento del aviso de privacidad: solo el titular (ver requerirClienteDueno)
+exports.actualizarAvisoPrivacidad = async (req, res) => {
+  const { empresa_id } = req;
+  const clienteId = req.actorCliente?.id;
+  const { aceptado } = req.body || {};
+
+  if (!clienteId) return res.status(403).json({ error: 'Solo el titular de la cuenta puede cambiar su consentimiento.' });
+  if (typeof aceptado !== 'boolean') return res.status(400).json({ error: 'El valor "aceptado" debe ser verdadero o falso.' });
+
+  try {
+    const cliente = await ClienteRepository.actualizarAvisoPrivacidad({ empresaId: empresa_id, clienteId, aceptado });
+    if (!cliente) return res.status(404).json({ error: 'Cliente no encontrado.' });
+    res.json({ success: true, cliente });
+  } catch (error) {
+    console.error('Error al actualizar aviso de privacidad:', error.message);
+    res.status(500).json({ error: 'No se pudo guardar tu preferencia. Inténtalo de nuevo.' });
   }
 };
 

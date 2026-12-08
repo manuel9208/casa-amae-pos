@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Search, ShoppingBag, Printer, Eye, User, Store, Package } from 'lucide-react';
 import TicketImpresionMayoreo from '../../../caja/modales/PuntoDeVenta/distribucion/TicketImpresionMayoreo';
 import { apiFetch } from '../../../../utils/apiFetch';
+import { leerContactoPedido } from '../../../../utils/pedidoContacto';
 
 const deserializarCarrito = (carritoRaw) => {
     if (Array.isArray(carritoRaw)) return carritoRaw;
@@ -138,16 +139,13 @@ const OrdenesRegistradas = ({
                                 </tr>
                             ) : (
                                 ordenesAMostrar.map(p => {
-                                    let dirPura = p.direccion_entrega || '';
-                                    if (dirPura.includes('|')) dirPura = dirPura.split('|')[0].trim();
-
                                     const isCancelado = p.estado_preparacion === 'Cancelado';
                                     const isSeleccionado = pedidoSeleccionado?.id === p.id;
 
-                                    let clienteExtracto = p.cliente_nombre || 'Invitado';
-                                    if (clienteExtracto === 'Invitado' && p.direccion_entrega && p.direccion_entrega.includes('A NOMBRE DE:')) {
-                                        clienteExtracto = p.direccion_entrega.split('A NOMBRE DE:')[1].split('|')[0].trim();
-                                    }
+                                    // Mayoreo (B2B) no usa el formato de contacto del restaurante
+                                    const clienteExtracto = modoTab === 'mayoreo'
+                                        ? (p.cliente_nombre || 'Invitado')
+                                        : (leerContactoPedido(p).nombre || 'Invitado');
 
                                     // 👇 FIX APLICADO: Extracción Dinámica de Pagos Mixtos (Cualquier método)
                                     let desgloseMixto = null;
@@ -276,7 +274,7 @@ const OrdenesRegistradas = ({
                                     </div>
                                     <div className="flex justify-between items-center mt-1">
                                         <p className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
-                                            <User size={12} className="text-blue-400" /> {pedidoSeleccionado.cliente_nombre || 'Invitado'}
+                                            <User size={12} className="text-blue-400" /> {leerContactoPedido(pedidoSeleccionado).nombre || 'Invitado'}
                                         </p>
                                         {pedidoSeleccionado.origen && (
                                             <span className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">

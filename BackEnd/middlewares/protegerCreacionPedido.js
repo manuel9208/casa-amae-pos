@@ -8,6 +8,7 @@
 // =========================================================================
 const { verificarToken } = require('../utils/sesionToken');
 const { verificarTokenCanje } = require('../utils/sesionTokenCliente');
+const { METODOS_PAGADOS } = require('../calculos/pedidoEstado');
 
 const ESTADOS_PUBLICOS = ['Pendiente', 'Sincronizado Offline'];
 
@@ -23,6 +24,16 @@ exports.protegerCreacionPedido = (req, res, next) => {
     console.warn(`⚠️ [pedidos] solicitud sin sesión intentó crear pedido en estado "${body.estado_preparacion}" (empresa ${empresaId}). Se fuerza a Pendiente.`);
     body.estado_preparacion = 'Pendiente';
   }
+
+  // 💳 Sin sesión nadie puede declarar un pedido como cobrado: el cobro solo lo hace Caja en POST /pedidos/:id/cobrar
+  if (METODOS_PAGADOS.includes(body.metodo_pago)) {
+    console.warn(`⚠️ [pedidos] solicitud sin sesión intentó crear pedido con metodo_pago "${body.metodo_pago}" (empresa ${empresaId}). Se fuerza a Por Cobrar.`);
+    body.metodo_pago = 'Por Cobrar';
+  }
+  delete body.pagos_mixtos;
+  delete body.tipo_tarjeta;
+  delete body.estado_pago;
+  delete body.pagado_en;
 
   if ((Number(body.descuento_puntos) || 0) > 0) {
     const t = verificarTokenCanje(String(req.headers['x-canje-token'] || ''));

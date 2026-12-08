@@ -1,36 +1,51 @@
 import React, { useState, useEffect } from 'react';
 import { Lock, Delete, LogOut } from 'lucide-react';
+import { apiFetch } from '../../utils/apiFetch';
 
 const PantallaBloqueo = ({ 
   isCajaBloqueada, setIsCajaBloqueada, empleadosPOS, 
-  setOperadorActual, configGlobal, onLogout 
+  setOperadorActual, configGlobal, onLogout, apiUrl
 }) => {
   const [pinInput, setPinInput] = useState('');
   const [errorAnim, setErrorAnim] = useState(false);
+  const [mensajeError, setMensajeError] = useState('PIN Incorrecto');
+  const [verificando, setVerificando] = useState(false);
 
-  // Evaluar el PIN automáticamente al llegar a 4 dígitos
+  // 🔐 El PIN lo valida el SERVIDOR y devuelve una sesión nueva del operador (apiFetch la guarda sola)
   useEffect(() => {
-    if (pinInput.length === 4) {
-      const empleadoValido = empleadosPOS.find(emp => emp.pin === pinInput);
-      
-      // El Admin Global pasa con su password o si le asignas un PIN manual, pero como el admin no tiene PIN en nuestra lógica, 
-      // le permitiremos usar un PIN maestro temporal '0000' si no tiene uno, o mejor, que el admin use el Kiosco libremente.
-      // Buscamos si coincide.
-      
-      if (empleadoValido) {
-        setOperadorActual(empleadoValido);
-        setIsCajaBloqueada(false);
-        setPinInput(''); // Limpiamos para la próxima vez
-      } else {
-        // PIN Incorrecto: Animación de vibración y borrar
-        setErrorAnim(true);
-        setTimeout(() => {
-          setErrorAnim(false);
-          setPinInput('');
-        }, 500);
+    if (pinInput.length !== 4 || verificando) return;
+    const pin = pinInput;
+    setVerificando(true);
+
+    (async () => {
+      let data = null;
+      let ok = false;
+      try {
+        const res = await apiFetch(`${apiUrl}/auth/desbloquear-pin`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin })
+        });
+        data = await res.json().catch(() => null);
+        ok = res.ok && data?.usuario && data?.token;
+      } catch (e) {
+        data = { error: 'Sin conexión con el servidor.' };
       }
-    }
-  }, [pinInput, empleadosPOS, setIsCajaBloqueada, setOperadorActual]);
+
+      if (ok) {
+        // Se conservan los datos que ya traía la lista de empleados (fondo, etc.); el servidor manda la identidad
+        const previo = (empleadosPOS || []).find(emp => Number(emp.id) === Number(data.usuario.id)) || {};
+        setOperadorActual({ ...previo, ...data.usuario });
+        setIsCajaBloqueada(false);
+        setPinInput('');
+      } else {
+        setMensajeError(data?.error || 'PIN Incorrecto');
+        setErrorAnim(true);
+        setTimeout(() => { setErrorAnim(false); setPinInput(''); }, 700);
+      }
+      setVerificando(false);
+    })();
+  }, [pinInput, verificando, apiUrl, empleadosPOS, setIsCajaBloqueada, setOperadorActual]);
 
   if (!isCajaBloqueada) return null;
 
@@ -100,7 +115,7 @@ const PantallaBloqueo = ({
         </button>
       </div>
       
-      {errorAnim && <p className="text-red-400 font-bold mt-8 animate-pulse">PIN Incorrecto</p>}
+      {errorAnim && <p className="text-red-400 font-bold mt-8 animate-pulse">{mensajeError}</p>}
     </div>
   );
 };

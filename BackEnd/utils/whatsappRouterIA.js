@@ -75,14 +75,15 @@ const nuevoMensaje = (rol, contenido, extra = {}) => ({
 });
 
 // Append atómico + recorte a los últimos N mensajes (sin leer-modificar-escribir en Node)
-const agregarMensaje = async (empresaId, telefono, nombre, msg, esCliente, proveedor = 'meta') => {
+const agregarMensaje = async (empresaId, telefono, nombre, msg, esCliente, proveedor = 'meta', linea = 1) => {
+  const numLinea = Number(linea) || 1;
   const r = await db.query(`
     INSERT INTO omnichannel_chats
-      (empresa_id, telefono_cliente, nombre_cliente, proveedor, mensajes, ultimo_mensaje, ultimo_mensaje_cliente, no_leidos)
+      (empresa_id, telefono_cliente, nombre_cliente, proveedor, mensajes, ultimo_mensaje, ultimo_mensaje_cliente, no_leidos, linea)
     VALUES ($1, $2, $3, $7, $4::jsonb, NOW(),
             CASE WHEN $5::boolean THEN NOW() END,
-            CASE WHEN $5::boolean THEN 1 ELSE 0 END)
-    ON CONFLICT (empresa_id, telefono_cliente) DO UPDATE SET
+            CASE WHEN $5::boolean THEN 1 ELSE 0 END, $8::int)
+    ON CONFLICT (empresa_id, telefono_cliente, linea) DO UPDATE SET
       nombre_cliente = COALESCE(omnichannel_chats.nombre_cliente, EXCLUDED.nombre_cliente),
       mensajes = (
         SELECT COALESCE(jsonb_agg(s.e ORDER BY s.n), '[]'::jsonb)
@@ -97,7 +98,7 @@ const agregarMensaje = async (empresaId, telefono, nombre, msg, esCliente, prove
       no_leidos = CASE WHEN $5::boolean THEN COALESCE(omnichannel_chats.no_leidos, 0) + 1
                        ELSE COALESCE(omnichannel_chats.no_leidos, 0) END
     RETURNING id, pausa_ia, mensajes
-  `, [empresaId, telefono, nombre || null, JSON.stringify([msg]), esCliente, MAX_MENSAJES_CHAT, proveedor]);
+  `, [empresaId, telefono, nombre || null, JSON.stringify([msg]), esCliente, MAX_MENSAJES_CHAT, proveedor, numLinea]);
   return r.rows[0];
 };
 
@@ -216,11 +217,12 @@ exports.procesarMensajeEntrante = async ({ value, mensaje, phoneNumberId, cfgOve
   const waId = String(mensaje.from || '').replace(/\D/g, '');
   if (!waId) return { manejado: true };
 
+    const linea = Number(cfg.linea) || 1;
   const { texto, esTexto } = extraerTexto(mensaje);
   const textoLimpio = sanitizarEntrada(texto);
   const nombrePerfil = sanitizarEntrada(value?.contacts?.[0]?.profile?.name || '', 100);
 
-  return encolar(`${empresaId}:${waId}`, async () => {
+  return encolar(`${empresaId}:${waId}:${linea}`, async () => {
     // 1) Idempotencia: Meta reintenta webhooks
     if (await yaProcesado(empresaId, waId, mensaje.id)) return { manejado: true };
 
@@ -229,7 +231,8 @@ exports.procesarMensajeEntrante = async ({ value, mensaje, phoneNumberId, cfgOve
       empresaId, waId, nombrePerfil,
       nuevoMensaje('cliente', textoLimpio || texto, { wamid: mensaje.id || null }),
       true,
-      cfg.proveedor || 'meta'
+      cfg.proveedor || 'meta',
+      linea
     );
     emitir(empresaId, { tipo: 'mensaje', chat_id: chat.id });
 
@@ -245,7 +248,7 @@ exports.procesarMensajeEntrante = async ({ value, mensaje, phoneNumberId, cfgOve
     if (!esTexto || !textoLimpio) return { manejado: true };
 
     // 6) Freno anti-bucle / anti-gasto de tokens
-    if (excedeRitmo(`${empresaId}:${waId}`)) return { manejado: true };
+    if (excedeRitmo(`${empresaId}:${waId}:${linea}`)) return { manejado: true };
 
     // 7) Coexistencia con el asistente de pedidos legacy (empresas.whatsapp_pedidos_ia)
     const flags = await db.query('SELECT whatsapp_pedidos_ia FROM empresas WHERE id = $1', [empresaId]);
@@ -256,7 +259,7 @@ exports.procesarMensajeEntrante = async ({ value, mensaje, phoneNumberId, cfgOve
       const frase = FRASES_TRASPASO[Math.floor(Math.random() * FRASES_TRASPASO.length)];
       await dormir(calcularDelayEscrituraMs(frase));
       await enviarTextoPorProveedor(cfg, waId, frase);
-      await agregarMensaje(empresaId, waId, null, nuevoMensaje('ia', frase), false);
+      await agregarMensaje(empresaId, waId, null, nuevoMensaje('ia', frase), false, cfg.proveedor || 'meta', linea);
       await pausarIA(empresaId, chat.id);
       emitir(empresaId, { tipo: 'handoff', chat_id: chat.id });
       return { manejado: true };
@@ -280,7 +283,7 @@ exports.procesarMensajeEntrante = async ({ value, mensaje, phoneNumberId, cfgOve
         for (const parte of resPed.mensajes) {
           await dormir(calcularDelayEscrituraMs(parte));
           const enviadoPed = await enviarTextoPorProveedor(cfg, waId, parte);
-          await agregarMensaje(empresaId, waId, null, nuevoMensaje('ia', parte, enviadoPed ? {} : { error_envio: true }), false, cfg.proveedor || 'meta');
+          await agregarMensaje(empresaId, waId, null, nuevoMensaje('ia', parte, enviadoPed ? {} : { error_envio: true }), false, cfg.proveedor || 'meta', linea);
         }
         if (resPed.transferir) {
           await pausarIA(empresaId, chat.id);
@@ -309,7 +312,7 @@ exports.procesarMensajeEntrante = async ({ value, mensaje, phoneNumberId, cfgOve
 
       await dormir(calcularDelayEscrituraMs(respuesta));
       const enviado = await enviarTextoPorProveedor(cfg, waId, respuesta);
-      await agregarMensaje(empresaId, waId, null, nuevoMensaje('ia', respuesta, enviado ? {} : { error_envio: true }), false);
+      await agregarMensaje(empresaId, waId, null, nuevoMensaje('ia', respuesta, enviado ? {} : { error_envio: true }), false, cfg.proveedor || 'meta', linea);
 
       if (transferir) {
         await pausarIA(empresaId, chat.id);
@@ -322,7 +325,7 @@ exports.procesarMensajeEntrante = async ({ value, mensaje, phoneNumberId, cfgOve
       console.error(`🚨 [OMNICANAL] IA falló (empresa ${empresaId}):`, error.message);
       try {
         await enviarTextoPorProveedor(cfg, waId, FRASE_FALLO_IA);
-        await agregarMensaje(empresaId, waId, null, nuevoMensaje('ia', FRASE_FALLO_IA), false);
+        await agregarMensaje(empresaId, waId, null, nuevoMensaje('ia', FRASE_FALLO_IA), false, cfg.proveedor || 'meta', linea);
         await pausarIA(empresaId, chat.id);
         emitir(empresaId, { tipo: 'ia_fallo', chat_id: chat.id });
       } catch (e) { /* último recurso: el mensaje del cliente ya quedó registrado */ }
@@ -332,7 +335,7 @@ exports.procesarMensajeEntrante = async ({ value, mensaje, phoneNumberId, cfgOve
 };
 
 // Espejo de respuestas enviadas por el flujo legacy (pedidos IA), SOLO si el chat ya existe en Omnicanal
-exports.registrarSalienteExterno = async (empresaId, waId, texto) => {
+exports.registrarSalienteExterno = async (empresaId, waId, texto, linea = 1) => {
   try {
     const r = await db.query(`
       UPDATE omnichannel_chats SET
@@ -345,15 +348,15 @@ exports.registrarSalienteExterno = async (empresaId, waId, texto) => {
           ) s
         ),
         ultimo_mensaje = NOW()
-      WHERE empresa_id = $1 AND telefono_cliente = $2
+      WHERE empresa_id = $1 AND telefono_cliente = $2 AND linea = $5::int
       RETURNING id
-    `, [empresaId, String(waId), JSON.stringify([nuevoMensaje('ia', texto)]), MAX_MENSAJES_CHAT]);
+    `, [empresaId, String(waId), JSON.stringify([nuevoMensaje('ia', texto)]), MAX_MENSAJES_CHAT, Number(linea) || 1]);
     if (r.rows[0]) emitir(empresaId, { tipo: 'mensaje', chat_id: r.rows[0].id });
   } catch (e) { console.error('⚠️ [OMNICANAL] No se pudo espejar mensaje saliente:', e.message); }
 };
 
 // 📱 Baileys: el dueño respondió desde el celular -> se registra como humano y se pausa la IA en ese chat
-exports.registrarSalienteHumanoCelular = async (empresaId, waId, texto) => {
+exports.registrarSalienteHumanoCelular = async (empresaId, waId, texto, linea = 1) => {
   try {
     const r = await db.query(`
       UPDATE omnichannel_chats SET
@@ -368,9 +371,9 @@ exports.registrarSalienteHumanoCelular = async (empresaId, waId, texto) => {
         ultimo_mensaje = NOW(),
         pausa_ia = true,
         no_leidos = 0
-      WHERE empresa_id = $1 AND telefono_cliente = $2
+      WHERE empresa_id = $1 AND telefono_cliente = $2 AND linea = $5::int
       RETURNING id
-    `, [empresaId, String(waId), JSON.stringify([nuevoMensaje('cajero', texto, { desde_celular: true })]), MAX_MENSAJES_CHAT]);
+    `, [empresaId, String(waId), JSON.stringify([nuevoMensaje('cajero', texto, { desde_celular: true })]), MAX_MENSAJES_CHAT, Number(linea) || 1]);
     if (r.rows[0]) emitir(empresaId, { tipo: 'pausa', chat_id: r.rows[0].id });
   } catch (e) { console.error('⚠️ [OMNICANAL] No se pudo registrar respuesta desde el celular:', e.message); }
 };

@@ -1,6 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Package, Trash2, Box } from 'lucide-react';
 import SelectorPlatillo from './recetas/SelectorPlatillo';
+import IndicadorGuardado from './recetas/IndicadorGuardado';
+import BannerEstadoReceta from './recetas/BannerEstadoReceta';
+import PanelRecetasPendientes from './recetas/PanelRecetasPendientes';
+import PanelCapturaRecetas from './recetas/PanelCapturaRecetas';
 import FormularioAgregado from './recetas/FormularioAgregado';
 import PanelTamanosFijos from './recetas/PanelTamanosFijos';
 import TablaIngredientes from './recetas/TablaIngredientes';
@@ -64,6 +68,7 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
   // ==========================================
   const [recetaCategoriaFiltro, setRecetaCategoriaFiltro] = useState('');
   const [recetaActivaId, setRecetaActivaId] = useState('');
+  const [tipoRecetaActiva, setTipoRecetaActiva] = useState('producto'); // 'producto' | 'base'
   const [recetaItems, setRecetaItems] = useState([]);
   
   // ESTADOS (SABORES Y EXTRAS HÍBRIDOS)
@@ -71,6 +76,7 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
   const [extraActivoId, setExtraActivoId] = useState('');
   const [saborActivo, setSaborActivo] = useState('Base');
   const [catalogoIngredientes, setCatalogoIngredientes] = useState([]);
+  const esBaseActiva = modoCosteo === 'platillos' && tipoRecetaActiva === 'base';
 
   // Estados de Formulario de Ingreso
   const [tipoIngresoReceta, setTipoIngresoReceta] = useState('insumo');
@@ -83,6 +89,11 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
   const [unidadRendimiento, setUnidadRendimiento] = useState('PZ');
   const [configTamanos, setConfigTamanos] = useState({});
   const [empaquesUnicos, setEmpaquesUnicos] = useState([]);
+
+  // 💾 AUTO-GUARDADO: solo se guarda lo que el usuario cambió (nunca la carga inicial)
+  const cambioPendienteRef = useRef(null); // null | 'general' | 'tamanos'
+  const recetaCargadaRef = useRef('');
+  const [estadoGuardado, setEstadoGuardado] = useState('inactivo');
 
   // Estados de Modales
   const [modalCrearBase, setModalCrearBase] = useState(false);
@@ -99,47 +110,62 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
 
   useEffect(() => {
     const idTarget = modoCosteo === 'platillos' ? recetaActivaId : extraActivoId;
-    
+
     if (idTarget) {
-      if (modoCosteo === 'platillos') {
-        const prod = productos.find(p => String(p.id) === String(idTarget));
-        if (prod) {
-          setRendimientoCalculadora(prod.rendimiento || 1);
-          let opcionesArray = [];
-          if (prod.opciones) {
-            try { opcionesArray = typeof prod.opciones === 'string' ? JSON.parse(prod.opciones) : prod.opciones; } catch (e) {}
+      const claveReceta = `${modoCosteo}_${tipoRecetaActiva}_${idTarget}`;
+      const esRecetaNueva = recetaCargadaRef.current !== claveReceta;
+
+      if (esRecetaNueva) {
+        cambioPendienteRef.current = null;
+        setEstadoGuardado('inactivo');
+
+        if (esBaseActiva) {
+          const sub = subRecetasDB.find(s => String(s.id) === String(idTarget));
+          if (sub) recetaCargadaRef.current = claveReceta;
+          setRendimientoCalculadora(Number(sub?.rendimiento) || 1);
+          setUnidadRendimiento(sub?.unidad_rendimiento || 'PZ');
+          setConfigTamanos({});
+          setEmpaquesUnicos([]);
+        } else if (modoCosteo === 'platillos') {
+          const prod = productos.find(p => String(p.id) === String(idTarget));
+          if (prod) {
+            recetaCargadaRef.current = claveReceta;
+            setRendimientoCalculadora(prod.rendimiento || 1);
+            let opcionesArray = [];
+            if (prod.opciones) {
+              try { opcionesArray = typeof prod.opciones === 'string' ? JSON.parse(prod.opciones) : prod.opciones; } catch (e) {}
+            }
+            const tConfig = opcionesArray.filter(o => o.categoria === 'Tamaño');
+            if (tConfig.length > 0) {
+              const confObj = {};
+              tConfig.forEach(t => { confObj[t.nombre] = { rendimiento: t.rendimiento_receta || 1, empaques: (t.empaques || []).map(e => ({ ...e })) }; });
+              setConfigTamanos(confObj);
+            } else {
+              setConfigTamanos({});
+            }
+            const optEmpaquesUnicos = opcionesArray.find(o => o.categoria === 'EmpaquesUnicos');
+            setEmpaquesUnicos(optEmpaquesUnicos && optEmpaquesUnicos.empaques ? optEmpaquesUnicos.empaques.map(e => ({ ...e })) : []);
+
+            const optUnidad = opcionesArray.find(o => o.categoria === 'UnidadRendimiento');
+            setUnidadRendimiento(optUnidad ? optUnidad.nombre : 'PZ');
           }
-          const tConfig = opcionesArray.filter(o => o.categoria === 'Tamaño');
-          if (tConfig.length > 0) {
-            const confObj = {};
-            tConfig.forEach(t => { confObj[t.nombre] = { rendimiento: t.rendimiento_receta || 1, empaques: t.empaques || [] }; });
-            setConfigTamanos(confObj);
-          } else {
-            setConfigTamanos({});
-          }
-          const optEmpaquesUnicos = opcionesArray.find(o => o.categoria === 'EmpaquesUnicos');
-          if (optEmpaquesUnicos && optEmpaquesUnicos.empaques) setEmpaquesUnicos(optEmpaquesUnicos.empaques);
-          else setEmpaquesUnicos([]);
-          
-          const optUnidad = opcionesArray.find(o => o.categoria === 'UnidadRendimiento');
-          if (optUnidad) setUnidadRendimiento(optUnidad.nombre);
-          else setUnidadRendimiento('PZ');
+        } else {
+          recetaCargadaRef.current = claveReceta;
         }
       }
 
-      // 👇 NUEVO: Detectamos si el ID activo pertenece a una Sub-Receta (tabla sub_recetas) para pedir el origen correcto
-      const esBaseActivaGlobal = modoCosteo === 'platillos' && subRecetasDB.some(s => String(s.id) === String(idTarget));
-      const origenParam = esBaseActivaGlobal ? '&origen=sub_receta' : '';
+      const origenParam = esBaseActiva ? '&origen=sub_receta' : '';
 
-      // Fetch condicionado al modo de costeo y al origen (Platillo real vs Sub-Receta)
-     apiFetch(`${apiUrl}/recetas/${idTarget}?modo=${modoCosteo}${origenParam}`)
+      apiFetch(`${apiUrl}/recetas/${idTarget}?modo=${modoCosteo}${origenParam}`)
         .then(r => r.json())
         .then(data => setRecetaItems(Array.isArray(data) ? data : []))
         .catch(console.error);
     } else {
+      recetaCargadaRef.current = '';
+      cambioPendienteRef.current = null;
       setRecetaItems([]); setRendimientoCalculadora(1); setConfigTamanos({}); setUnidadRendimiento('PZ'); setEmpaquesUnicos([]);
     }
-  }, [recetaActivaId, extraActivoId, modoCosteo, productos, apiUrl, subRecetasDB]);
+  }, [recetaActivaId, extraActivoId, modoCosteo, productos, apiUrl, subRecetasDB, tipoRecetaActiva, esBaseActiva]);
 
   // ==========================================
   // NUEVAS FUNCIONES DE SUB-RECETAS (TABLA INDEPENDIENTE)
@@ -189,7 +215,9 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           nombre: nombreEditadoBase.trim(),
-          categoria: sub.categoria
+          categoria: sub.categoria,
+          rendimiento: sub.rendimiento,
+          unidad_rendimiento: sub.unidad_rendimiento
         }) 
       });
       if(res.ok) {
@@ -209,8 +237,8 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
     if (modoCosteo === 'extras' && !extraActivoId) return;
 
     try {
-      // 👇 NUEVO: Detectamos si el ID activo pertenece a una Sub-Receta (tabla sub_recetas) o a un Platillo real (tabla productos)
-      const esBaseActivaGlobal = modoCosteo === 'platillos' && subRecetasDB.some(s => String(s.id) === String(recetaActivaId));
+      // El tipo lo decide el selector (prod_/base_), nunca el número de id
+      const esBaseActivaGlobal = esBaseActiva;
 
       // Payload Inteligente que detecta el Sabor Activo, el Modo y el Origen (Platillo vs Sub-Receta)
       let payload = {
@@ -232,14 +260,9 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
         payload.cantidad_usada = cantidadFinal;
       } else {
         let cantidadFinal = Number(nuevoItemSubReceta.cantidad_usada);
-        const prodSeleccionado = productos.find(p => String(p.id) === String(nuevoItemSubReceta.sub_producto_id));
-        if (prodSeleccionado) {
-          let unidadBase = 'PZ';
-          if (prodSeleccionado.opciones) {
-            const ops = typeof prodSeleccionado.opciones === 'string' ? JSON.parse(prodSeleccionado.opciones) : prodSeleccionado.opciones;
-            const opt = ops.find(o => o.categoria === 'UnidadRendimiento');
-            if (opt) unidadBase = opt.nombre;
-          }
+        const subSeleccionada = subRecetasDB.find(s => String(s.id) === String(nuevoItemSubReceta.sub_producto_id));
+        if (subSeleccionada) {
+          const unidadBase = subSeleccionada.unidad_rendimiento || 'PZ';
           if (unidadBase === 'KL' && unidadConversionActiva === 'GR') cantidadFinal = cantidadFinal / 1000;
           if (unidadBase === 'LT' && unidadConversionActiva === 'ML') cantidadFinal = cantidadFinal / 1000;
         }
@@ -257,8 +280,7 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
         setNuevoItemReceta({ insumo_id: '', cantidad_usada: '' }); 
         setNuevoItemSubReceta({ sub_producto_id: '', cantidad_usada: '' });
         
-        // 👇 NUEVO: Detectamos si lo que acabamos de guardar pertenece a una Sub-Receta
-        const esBaseActivaGlobal = modoCosteo === 'platillos' && subRecetasDB.some(s => String(s.id) === String(recetaActivaId));
+        const esBaseActivaGlobal = esBaseActiva;
         
         // Recargar la lista correcta (Platillo, Sub-Receta o Extra) para refrescar la tabla
         const idTarget = modoCosteo === 'platillos' ? recetaActivaId : extraActivoId;
@@ -282,7 +304,7 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
 
       // 👇 NUEVO: Detectamos si lo que acabamos de borrar pertenece a una Sub-Receta
       const idTarget = modoCosteo === 'platillos' ? recetaActivaId : extraActivoId;
-      const esBaseActivaGlobal = modoCosteo === 'platillos' && subRecetasDB.some(s => String(s.id) === String(idTarget));
+      const esBaseActivaGlobal = esBaseActiva;
       const origenParam = esBaseActivaGlobal ? '&origen=sub_receta' : ''; // 👈 NUEVO
 
       // Refrescar la tabla correctamente al borrar (Platillo, Sub-Receta o Extra)
@@ -294,116 +316,151 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
     }
   };
 
-    const guardarRendimientoYEmpaques = async () => {
-    if (!recetaActivaId || modoCosteo !== 'platillos') return;
-    
-  // 👇 NUEVA LÓGICA: Determinar si estamos editando una Sub-Receta o un Producto
-  const esBase = subRecetasDB.some(s => String(s.id) === String(recetaActivaId));
-
+  // ==========================================
+  // 💾 GUARDADO (lo dispara el auto-guardado, sin botones)
+  // ==========================================
+  const guardarRendimientoYEmpaques = async ({ silencioso = false } = {}) => {
+    if (!recetaActivaId || modoCosteo !== 'platillos') return false;
     try {
-      if (esBase) {
-        // ---------------------------------------------------------
-        // RUTA 1: GUARDAR EN LA TABLA DE SUB-RECETAS (BASES)
-        // ---------------------------------------------------------
+      if (esBaseActiva) {
         const subSeleccionada = subRecetasDB.find(s => String(s.id) === String(recetaActivaId));
-        await apiFetch(`${apiUrl}/sub-recetas/${recetaActivaId}`, { 
-          method: 'PUT', 
-          headers: { 'Content-Type': 'application/json' }, 
-          body: JSON.stringify({ 
+        if (!subSeleccionada) return false;
+        const res = await apiFetch(`${apiUrl}/sub-recetas/${recetaActivaId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
             nombre: subSeleccionada.nombre,
             categoria: subSeleccionada.categoria,
-            rendimiento: rendimientoCalculadora,
+            rendimiento: Number(rendimientoCalculadora) || 1,
             unidad_rendimiento: unidadRendimiento
-          }) 
+          })
         });
-
-        // Refrescar el estado local de sub-recetas
+        if (!res.ok) throw new Error('sub-receta');
         const resSub = await apiFetch(`${apiUrl}/sub-recetas`);
         const dataSub = await resSub.json();
         setSubRecetasDB(Array.isArray(dataSub) ? dataSub : []);
-        
-        showAlert("¡Éxito!", "Rendimiento de la Base guardado correctamente.", "success");
-
       } else {
-        // ---------------------------------------------------------
-        // RUTA 2: GUARDAR EN LA TABLA DE PRODUCTOS ORIGINAL
-        // ---------------------------------------------------------
-        await apiFetch(`${apiUrl}/productos/${recetaActivaId}/rendimiento`, { 
-          method: 'PUT', 
-          headers: { 'Content-Type': 'application/json' }, 
-          body: JSON.stringify({ rendimiento: rendimientoCalculadora }) 
+        const resRend = await apiFetch(`${apiUrl}/productos/${recetaActivaId}/rendimiento`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rendimiento: Number(rendimientoCalculadora) || 1 })
         });
+        if (!resRend.ok) throw new Error('rendimiento');
 
         const prod = productos.find(p => Number(p.id) === Number(recetaActivaId));
         let opcionesArray = [];
         if (prod && prod.opciones) opcionesArray = typeof prod.opciones === 'string' ? JSON.parse(prod.opciones) : prod.opciones;
-        
+
         const opcionesFiltradas = opcionesArray.filter(o => o.categoria !== 'UnidadRendimiento' && o.categoria !== 'EmpaquesUnicos');
         opcionesFiltradas.push({ categoria: 'UnidadRendimiento', nombre: unidadRendimiento });
-        
         const empaquesValidos = empaquesUnicos.filter(e => e.insumo_id !== '');
         if (empaquesValidos.length > 0) opcionesFiltradas.push({ categoria: 'EmpaquesUnicos', nombre: 'Empaques Base', empaques: empaquesValidos });
-        
-        await apiFetch(`${apiUrl}/productos/${recetaActivaId}/opciones`, { 
-          method: 'PUT', 
-          headers: { 'Content-Type': 'application/json' }, 
-          body: JSON.stringify({ opciones: opcionesFiltradas }) 
+
+        const resOpc = await apiFetch(`${apiUrl}/productos/${recetaActivaId}/opciones`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ opciones: opcionesFiltradas })
         });
-
-        showAlert("¡Éxito!", "Configuración guardada correctamente.", "success");
+        if (!resOpc.ok) throw new Error('opciones');
       }
-
+      if (!silencioso) showAlert("¡Éxito!", "Configuración guardada correctamente.", "success");
       refrescarDatos();
-    } catch (error) { 
-      showAlert("Error", "No se pudo guardar la configuración.", "error"); 
+      return true;
+    } catch (error) {
+      showAlert("Error", "No se pudo guardar el rendimiento o los empaques.", "error");
+      return false;
     }
   };
 
-  // ==========================================
-  // CONFIGURACIÓN DE EMPAQUES
-  // ==========================================
-  const agregarEmpaqueTamanio = (tamNombre) => {
-    const current = configTamanos[tamNombre] || { rendimiento: '', empaques: [] };
-    setConfigTamanos({ ...configTamanos, [tamNombre]: { ...current, empaques: [...(current.empaques || []), { insumo_id: '', cantidad: 1 }] }});
-  };
-  const actualizarEmpaqueTamanio = (tamNombre, idx, campo, valor) => {
-    const current = configTamanos[tamNombre]; const nuevosEmpaques = [...current.empaques];
-    nuevosEmpaques[idx][campo] = valor; setConfigTamanos({ ...configTamanos, [tamNombre]: { ...current, empaques: nuevosEmpaques }});
-  };
-  const eliminarEmpaqueTamanio = (tamNombre, idx) => {
-    const current = configTamanos[tamNombre]; const nuevosEmpaques = current.empaques.filter((_, i) => i !== idx);
-    setConfigTamanos({ ...configTamanos, [tamNombre]: { ...current, empaques: nuevosEmpaques }});
-  };
-  
-  const guardarRendimientosTamanos = async () => {
-    if (!recetaActivaId || modoCosteo !== 'platillos') return;
+  const guardarRendimientosTamanos = async ({ silencioso = false } = {}) => {
+    if (!recetaActivaId || modoCosteo !== 'platillos') return false;
     try {
       const prod = productos.find(p => Number(p.id) === Number(recetaActivaId));
-      if (!prod || !prod.opciones) return;
+      if (!prod || !prod.opciones) return false;
       const opcionesArray = typeof prod.opciones === 'string' ? JSON.parse(prod.opciones) : prod.opciones;
       const tConfig = opcionesArray.filter(o => o.categoria === 'Tamaño');
       const otrasOpciones = opcionesArray.filter(o => o.categoria !== 'Tamaño');
       const nuevosTamanos = tConfig.map(t => {
         const conf = configTamanos[t.nombre];
-        if (conf) {
-          const empsValidos = conf.empaques.filter(e => e.insumo_id !== '');
-          return { ...t, rendimiento_receta: conf.rendimiento, empaques: empsValidos };
-        }
-        return t;
+        if (!conf) return t;
+        const empsValidos = (conf.empaques || []).filter(e => e.insumo_id !== '');
+        return { ...t, rendimiento_receta: conf.rendimiento, empaques: empsValidos };
       });
-      await apiFetch(`${apiUrl}/productos/${recetaActivaId}/opciones`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ opciones: [...otrasOpciones, ...nuevosTamanos] }) });
-      showAlert("¡Guardado!", "Se actualizaron los rendimientos y empaques por tamaño.", "success");
+      const res = await apiFetch(`${apiUrl}/productos/${recetaActivaId}/opciones`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ opciones: [...otrasOpciones, ...nuevosTamanos] })
+      });
+      if (!res.ok) throw new Error('tamanos');
+      if (!silencioso) showAlert("¡Guardado!", "Se actualizaron los rendimientos y empaques por tamaño.", "success");
       refrescarDatos();
-    } catch (e) { showAlert("Error", "No se pudo guardar la configuración de tamaños.", "error"); }
+      return true;
+    } catch (e) {
+      showAlert("Error", "No se pudo guardar la configuración de tamaños.", "error");
+      return false;
+    }
   };
 
-  const actualizarEmpaqueUnico = (idx, campo, valor) => {
-    const copia = [...empaquesUnicos];
-    copia[idx][campo] = valor;
-    setEmpaquesUnicos(copia);
+  // ==========================================
+  // CAMBIOS DEL USUARIO (marcan qué hay que guardar)
+  // ==========================================
+  const marcarCambio = (tipo) => { cambioPendienteRef.current = tipo; };
+
+  const cambiarRendimiento = (valor) => {
+    if (modoCosteo === 'platillos') marcarCambio('general');
+    setRendimientoCalculadora(valor);
   };
+  const cambiarUnidadRendimiento = (valor) => {
+    if (modoCosteo === 'platillos') marcarCambio('general');
+    setUnidadRendimiento(valor);
+  };
+  const cambiarConfigTamanos = (nuevoValor) => {
+    marcarCambio('tamanos');
+    setConfigTamanos(nuevoValor);
+  };
+
+  // Fila vacía: no se guarda hasta que eliges el empaque
+  const agregarEmpaqueTamanio = (tamNombre) => {
+    const current = configTamanos[tamNombre] || { rendimiento: '', empaques: [] };
+    setConfigTamanos({ ...configTamanos, [tamNombre]: { ...current, empaques: [...(current.empaques || []), { insumo_id: '', cantidad: 1 }] } });
+  };
+  const actualizarEmpaqueTamanio = (tamNombre, idx, campo, valor) => {
+    const current = configTamanos[tamNombre] || { rendimiento: '', empaques: [] };
+    const nuevosEmpaques = (current.empaques || []).map((emp, i) => (i === idx ? { ...emp, [campo]: valor } : emp));
+    cambiarConfigTamanos({ ...configTamanos, [tamNombre]: { ...current, empaques: nuevosEmpaques } });
+  };
+  const eliminarEmpaqueTamanio = (tamNombre, idx) => {
+    const current = configTamanos[tamNombre] || { rendimiento: '', empaques: [] };
+    cambiarConfigTamanos({ ...configTamanos, [tamNombre]: { ...current, empaques: (current.empaques || []).filter((_, i) => i !== idx) } });
+  };
+
   const agregarEmpaqueUnico = () => setEmpaquesUnicos([...empaquesUnicos, { insumo_id: '', cantidad: 1 }]);
-  const eliminarEmpaqueUnico = (idx) => setEmpaquesUnicos(empaquesUnicos.filter((_, i) => i !== idx));
+  const actualizarEmpaqueUnico = (idx, campo, valor) => {
+    marcarCambio('general');
+    setEmpaquesUnicos(empaquesUnicos.map((emp, i) => (i === idx ? { ...emp, [campo]: valor } : emp)));
+  };
+  const eliminarEmpaqueUnico = (idx) => {
+    marcarCambio('general');
+    setEmpaquesUnicos(empaquesUnicos.filter((_, i) => i !== idx));
+  };
+
+  // 💾 Guarda solo, 0.8 s después del último cambio
+  useEffect(() => {
+    const tipo = cambioPendienteRef.current;
+    if (!tipo) return;
+    if (tipo === 'general' && String(rendimientoCalculadora).trim() === '') return; // esperando que termine de escribir
+    setEstadoGuardado('pendiente');
+    const temporizador = setTimeout(async () => {
+      cambioPendienteRef.current = null;
+      setEstadoGuardado('guardando');
+      const ok = tipo === 'tamanos'
+        ? await guardarRendimientosTamanos({ silencioso: true })
+        : await guardarRendimientoYEmpaques({ silencioso: true });
+      setEstadoGuardado(ok ? 'guardado' : 'error');
+    }, 800);
+    return () => clearTimeout(temporizador);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [configTamanos, empaquesUnicos, rendimientoCalculadora, unidadRendimiento]);
 
   const formatearCantidadVisual = (cantidadUnidadBase, unidadOriginal) => {
     let cantNumber = Number(cantidadUnidadBase);
@@ -422,8 +479,8 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
   // ==========================================
   // CÁLCULOS MAESTROS DE COSTOS (MATEMÁTICAS)
   // ==========================================
-  const productoSeleccionado = productos.find(p => Number(p.id) === Number(recetaActivaId));
-  const esSubReceta = productoSeleccionado && productoSeleccionado.nombre.toLowerCase().includes('(base)');
+  const productoSeleccionado = esBaseActiva ? null : productos.find(p => Number(p.id) === Number(recetaActivaId));
+  const esSubReceta = esBaseActiva;
   
   let tamanosConfigurados = [];
   let saboresConfigurados = [];
@@ -477,14 +534,9 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
       else opcionesDeUnidad.push(ins.unidad_medida);
     }
   } else if (tipoIngresoReceta === 'subreceta' && nuevoItemSubReceta.sub_producto_id) {
-    const p = productos.find(pr => String(pr.id) === String(nuevoItemSubReceta.sub_producto_id));
-    if (p) {
-      let u = 'PZ';
-      if (p.opciones) {
-        const ops = typeof p.opciones === 'string' ? JSON.parse(p.opciones) : p.opciones;
-        const opt = ops.find(o => o.categoria === 'UnidadRendimiento');
-        if (opt) u = opt.nombre;
-      }
+    const sub = subRecetasDB.find(s => String(s.id) === String(nuevoItemSubReceta.sub_producto_id));
+    if (sub) {
+      const u = sub.unidad_rendimiento || 'PZ';
       if (u === 'KL') opcionesDeUnidad.push('GR', 'KG');
       else if (u === 'LT') opcionesDeUnidad.push('ML', 'LT');
       else opcionesDeUnidad.push(u);
@@ -493,7 +545,7 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
 
   // 👇 NUEVO: Ahora las sub-recetas vienen de su propia tabla
   const subRecetasDisponibles = subRecetasDB.filter(sub => {
-    if (modoCosteo === 'platillos' && String(sub.id) === String(recetaActivaId)) return false; // Evitar que se agregue a sí misma
+    if (esBaseActiva && String(sub.id) === String(recetaActivaId)) return false; // Evitar que se agregue a sí misma
     return true;
   });
 
@@ -512,6 +564,15 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
 
   return (
     <div className="space-y-8 animate-in slide-in-from-bottom-4">
+      <PanelRecetasPendientes apiUrl={apiUrl} showAlert={showAlert} claveRefresco={recetaItems} />
+
+      <PanelCapturaRecetas
+        apiUrl={apiUrl} showAlert={showAlert}
+        productos={productos} subRecetasDB={subRecetasDB}
+        catalogoIngredientes={catalogoIngredientes} clasificaciones={clasificaciones}
+        onRecetaAprobada={refrescarDatos}
+      />
+
       <div className="bg-white p-6 md:p-8 rounded-[40px] shadow-sm border border-slate-200">
         
         <SelectorPlatillo
@@ -519,13 +580,21 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
           subRecetasDB={subRecetasDB} // 👈 NUEVA PROP AÑADIDA
           recetaCategoriaFiltro={recetaCategoriaFiltro} setRecetaCategoriaFiltro={setRecetaCategoriaFiltro}
           recetaActivaId={recetaActivaId} setRecetaActivaId={setRecetaActivaId}
+          tipoRecetaActiva={tipoRecetaActiva} setTipoRecetaActiva={setTipoRecetaActiva}
           iniciarCreacionBase={iniciarCreacionBase} iniciarEdicionBase={iniciarEdicionBase}
           tamanosConfigurados={tamanosConfigurados}
-          rendimientoCalculadora={rendimientoCalculadora} setRendimientoCalculadora={setRendimientoCalculadora}
-          unidadRendimiento={unidadRendimiento} setUnidadRendimiento={setUnidadRendimiento}
+          rendimientoCalculadora={rendimientoCalculadora} setRendimientoCalculadora={cambiarRendimiento}
+          unidadRendimiento={unidadRendimiento} setUnidadRendimiento={cambiarUnidadRendimiento}
           modoCosteo={modoCosteo} setModoCosteo={setModoCosteo}
           ingredientes={catalogoIngredientes} extraActivoId={extraActivoId} setExtraActivoId={setExtraActivoId}
           saboresConfigurados={saboresConfigurados} saborActivo={saborActivo} setSaborActivo={setSaborActivo}
+        />
+
+        <BannerEstadoReceta
+          apiUrl={apiUrl}
+          tipo={modoCosteo === 'extras' ? 'ingrediente' : (esBaseActiva ? 'sub_receta' : 'producto')}
+          id={modoCosteo === 'extras' ? extraActivoId : recetaActivaId}
+          claveRefresco={recetaItems}
         />
 
         {((modoCosteo === 'platillos' && recetaActivaId) || (modoCosteo === 'extras' && extraActivoId)) && (
@@ -551,6 +620,7 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
             recetaItems={recetaItemsFiltrados} 
             insumosDB={insumosDB} 
             productos={productos} 
+            subRecetasDB={subRecetasDB}
             eliminarItemReceta={eliminarItemReceta} 
             formatearCantidadVisual={formatearCantidadVisual} 
           />
@@ -656,12 +726,9 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
             </div>
           )}
 
-          {/* 👇 FIX: También ocultamos este botón, ya que el panel naranja tiene el suyo propio */}
           {modoCosteo === 'platillos' && tamanosConfigurados.length === 0 && (
-            <div className="flex justify-end pt-6 border-t border-slate-100">
-              <button onClick={guardarRendimientoYEmpaques} className="bg-blue-600 hover:bg-blue-700 text-white px-8 py-4 rounded-2xl font-black text-sm uppercase tracking-widest transition shadow-lg active:scale-95 shadow-blue-500/30">
-                💾 Guardar Rendimiento y Empaque
-              </button>
+            <div className="flex justify-end pt-4 border-t border-slate-100">
+              <IndicadorGuardado estado={estadoGuardado} />
             </div>
           )}
         </div>
@@ -672,9 +739,9 @@ const GestorRecetas = ({ insumosDB, productos, clasificaciones, refrescarDatos, 
         <PanelTamanosFijos
           tamanosConfigurados={tamanosConfigurados.filter(t => saborActivo === 'Base' || saboresConfigurados.some(s => s.nombre === saborActivo) || t.nombre === saborActivo)}
           productoSeleccionado={productoSeleccionado}
-          configTamanos={configTamanos} setConfigTamanos={setConfigTamanos} insumosDB={insumosDB}
+          configTamanos={configTamanos} setConfigTamanos={cambiarConfigTamanos} insumosDB={insumosDB}
           empaquesDisponibles={empaquesDisponibles} costoTotalRecetaCalculado={costoTotalRecetaCalculado}
-          guardarRendimientosTamanos={guardarRendimientosTamanos} actualizarEmpaqueTamanio={actualizarEmpaqueTamanio}
+          estadoGuardado={estadoGuardado} actualizarEmpaqueTamanio={actualizarEmpaqueTamanio}
           eliminarEmpaqueTamanio={eliminarEmpaqueTamanio} agregarEmpaqueTamanio={agregarEmpaqueTamanio} esSubReceta={esSubReceta}
           porcentajeLuzAgua={porcentajeLuzAgua}
           onActualizarPorcentajeLuzAgua={actualizarPorcentajeLuzAgua}

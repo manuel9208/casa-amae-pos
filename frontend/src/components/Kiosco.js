@@ -14,12 +14,16 @@ import OfertaUpselling from './kiosco/OfertaUpselling';
 import ModalArmarCombo from './kiosco/ModalArmarCombo';
 import ImagenCachada from './ImagenCachada';
 import AsistenteKioscoIA from './kiosco/AsistenteKioscoIA';
+import ModalAvisoPrivacidad from './kiosco/ModalAvisoPrivacidad';
+import { useAvisoPrivacidad } from '../hooks/useAvisoPrivacidad';
+import { useConfigOperativa } from '../hooks/useConfigOperativa';
 
 const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:4000/api';
 const baseUrl = apiUrl.replace('/api', '');
 
 const Kiosco = ({ user, clienteActivo, ordenExterna, onVolverAdmin, onLogout, modoKiosco = 'web', mesaQR = null, onIrAIdentificarse }) => {
 
+  const { modoReparto } = useConfigOperativa(apiUrl);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [pedidosOfflinePendientes, setPedidosOfflinePendientes] = useState(0);
   const [estaSincronizando, setEstaSincronizando] = useState(false);
@@ -83,6 +87,36 @@ const Kiosco = ({ user, clienteActivo, ordenExterna, onVolverAdmin, onLogout, mo
     setAlertaGeneral({ mensaje, tipo });
     setTimeout(() => setAlertaGeneral(null), 4000);
   }, []);
+
+  // 🔏 Aviso de privacidad: solo el propio cliente decide (Caja/Admin nunca aceptan por él)
+  const esPersonalEnKiosco = user?.rol === 'cajero' || user?.rol === 'admin';
+  const aviso = useAvisoPrivacidad({
+    apiUrl,
+    cliente: clienteActivo,
+    habilitado: Boolean(clienteActivo?.id) && !ordenExterna && !isOffline && !esPersonalEnKiosco
+  });
+  const [modalAviso, setModalAviso] = useState(false);
+  const [errorAviso, setErrorAviso] = useState('');
+
+  useEffect(() => {
+    if (!aviso.requiereAceptar) { setModalAviso(false); return; }
+    if (pantallaActual !== 'menu') return;
+    if (sessionStorage.getItem(`aviso_omitido_${clienteActivo?.id}`)) return;
+    setModalAviso(true);
+  }, [aviso.requiereAceptar, pantallaActual, clienteActivo?.id]);
+
+  const aceptarAviso = async () => {
+    setErrorAviso('');
+    const r = await aviso.cambiar(true);
+    if (r.ok) { setModalAviso(false); mostrarAlerta('¡Listo! Ya acumulas puntos en tus compras.', 'success'); }
+    else setErrorAviso(r.error);
+  };
+
+  const omitirAviso = () => {
+    if (clienteActivo?.id) sessionStorage.setItem(`aviso_omitido_${clienteActivo.id}`, '1');
+    setErrorAviso('');
+    setModalAviso(false);
+  };
 
   const checarPedidosOffline = useCallback(() => {
     try {
@@ -836,6 +870,7 @@ const Kiosco = ({ user, clienteActivo, ordenExterna, onVolverAdmin, onLogout, mo
           metodoPagoFinal={metodoPagoFinal} mesaQR={mesaQR} isOffline={isOffline} 
           modoKiosco={modoKiosco}
           bloqueoPuntosActivo={bloqueoPuntosActivo}
+          modoReparto={modoReparto}
         />
       )}
 
@@ -930,6 +965,17 @@ const Kiosco = ({ user, clienteActivo, ordenExterna, onVolverAdmin, onLogout, mo
         </div>
       )}
       
+      <ModalAvisoPrivacidad
+        abierto={modalAviso}
+        nombreNegocio={configGlobal.nombre_negocio}
+        avisoUrl={configGlobal.aviso_privacidad_url}
+        texto={aviso.vigente?.texto}
+        guardando={aviso.guardando}
+        error={errorAviso}
+        onAceptar={aceptarAviso}
+        onOmitir={omitirAviso}
+      />
+
       {productoEnEspera && (
         <ModalPersonalizar
           key={`modal-personalizar-${productoEnEspera[0]?.idTicket || productoEnEspera[0]?.id || 'item-activo'}`}
@@ -972,7 +1018,7 @@ const Kiosco = ({ user, clienteActivo, ordenExterna, onVolverAdmin, onLogout, mo
           oculto durante Checkout y mientras haya un modal crítico abierto,
           para no competir visualmente ni de z-index con ellos. */}
       {['menu', 'mis_pedidos'].includes(pantallaActual) &&
-        !modalNip && !modalRecuperarNip && !productoEnEspera && !comboEnEspera && 
+        !modalNip && !modalRecuperarNip && !productoEnEspera && !comboEnEspera && !modalAviso &&
         iaStatus.kiosco_ia_activo && ( // 👈 CONDICIÓN MAESTRA (Fase 3)
         <AsistenteKioscoIA
           apiUrl={apiUrl}

@@ -17,8 +17,8 @@ const productoCtrl = require('../controllers/productoController');
 const pedidoCtrl = require('../controllers/pedidoController');
 const clasificacionCtrl = require('../controllers/clasificacionController');
 const ingredienteCtrl = require('../controllers/ingredienteController');
-const insumoCtrl = require('../controllers/insumoController');
-const recetaCtrl = require('../controllers/recetaController');
+const AlertaStockService = require('../services/inventario/alertaStock.service'); // 📦 Inventario en capas (job de alertas)
+// 🍲 Recetas ahora en capas: ver routes/receta.routes.js (recetaController.js queda sin uso)
 const reporteCtrl = require('../controllers/reporteController');
 const promocionCtrl = require('../controllers/promocionController');
 const mesaCtrl = require('../controllers/mesaController');
@@ -81,11 +81,10 @@ distribucionCtrl.inicializarTablas();
 distClientesCtrl.inicializarTablas();
 distVentasCtrl.inicializarTablas();
 huellasCtrl.inicializarTablas();
-insumoCtrl.inicializarTablasAuditoria();
-insumoCtrl.inicializarInsumos();
+// 📦 Inventario: su migración ahora corre en index.js (config/migracionInventario.js)
 asistenciaConfigCtrl.inicializarTablas();
 iaCtrl.inicializarTablaIA();
-recetaCtrl.inicializarTablasRecetas();
+// recetas: la migración vive en config/migracionRecetas.js (se ejecuta en index.js)
 configFinancieraCtrl.inicializarTablaConfigFinanciera();
 configOperativaCtrl.inicializarTablaConfigOperativa();
 cocinaOperativaCtrl.inicializarTablaCocinaOperativa();
@@ -194,6 +193,7 @@ router.post('/suscripciones', resolveTenant, notificacionCtrl.guardarSuscripcion
 router.post('/identificar', resolveTenant, inyectarTokenCliente, authCtrl.identificar);
 router.post('/login', resolveTenant, inyectarTokenSesion, authCtrl.login);
 router.post('/logout', resolveTenant, authCtrl.logout);
+router.post('/auth/desbloquear-pin', resolveTenant, authCtrl.desbloquearPorPin); // 🔐 cambio de operador con sesión nueva
 router.post('/clientes/registro', resolveTenant, inyectarTokenCliente, clienteCtrl.registrar);
 router.post('/clientes/verificar-nip', resolveTenant, clienteCtrl.verificarNip);
 router.post('/clientes/solicitar-codigo-nip', resolveTenant, clienteCtrl.solicitarCodigoNip);
@@ -216,6 +216,7 @@ router.get('/usuarios/rendimiento', resolveTenant, usuarioCtrl.obtenerReporteRen
 router.post('/usuarios', resolveTenant, usuarioCtrl.crearUsuario);
 router.delete('/usuarios/:id', resolveTenant, usuarioCtrl.eliminarUsuario);
 router.put('/usuarios/:id', resolveTenant, usuarioCtrl.actualizarUsuario);
+router.put('/usuarios/:id/fondo', resolveTenant, usuarioCtrl.actualizarFondoUsuario);
 router.put('/usuarios/:id/prestaciones', resolveTenant, usuarioCtrl.actualizarPrestaciones);
 router.put('/usuarios/:id/horario', resolveTenant, usuarioCtrl.actualizarHorario);
 router.post('/usuarios/corte-nomina', resolveTenant, nominaCtrl.guardarNomina);
@@ -262,19 +263,14 @@ router.post('/productos', resolveTenant, upload.single('imagen'), productoCtrl.c
 router.put('/productos/:id', resolveTenant, upload.single('imagen'), productoCtrl.actualizarProducto);
 router.delete('/productos/:id', resolveTenant, productoCtrl.eliminarProducto);
 router.put('/productos/:id/rendimiento', resolveTenant, productoCtrl.actualizarRendimiento);
-router.put('/productos/:id/opciones', resolveTenant, recetaCtrl.actualizarOpcionesProducto);
+// PUT /productos/:id/opciones -> routes/receta.routes.js
 
 // ==========================================
 // PEDIDOS Y FLUJO
 // ==========================================
-router.get('/pedidos/historial', resolveTenant, pedidoCtrl.obtenerHistorialAuditoria);
-router.get('/pedidos/hoy', resolveTenant, pedidoCtrl.obtenerPedidosHoy);
-router.post('/pedidos', resolveTenant, protegerCreacionPedido, pedidoCtrl.crearPedido);
-router.put('/pedidos/:id', resolveTenant, pedidoCtrl.actualizarPedido);
-router.put('/pedidos/:id/estado', resolveTenant, pedidoCtrl.actualizarEstado);
-router.put('/pedidos/:id/alerta', resolveTenant, pedidoCtrl.actualizarAlerta);
-router.get('/clientes/:cliente_id/pedidos', resolveTenant, requerirPersonalOClienteDueno({ campo: 'cliente_id' }), pedidoCtrl.obtenerPedidosCliente);
-router.post('/pedidos/:id/agregar-items', resolveTenant, pedidoCtrl.agregarItemsAPedido);
+router.use(require('./pedido.routes'));
+router.use(require('./avisoPrivacidad.routes')); // 🔏 Aviso de privacidad
+router.use(require('./avisoPrivacidadAdmin.routes')); // 🔏 Administración del aviso (permiso configuracion)
 
 // ==========================================
 // 🛵 MÓDULO DE REPARTO Y LOGÍSTICA
@@ -291,32 +287,9 @@ router.post('/reparto/auditoria/liquidar', resolveTenant, repartidorCtrl.liquida
 // ==========================================
 // INSUMOS Y RECETAS (Inventario)
 // ==========================================
-router.get('/insumos', resolveTenant, insumoCtrl.obtenerInsumos);
-router.get('/insumos/compras/hoy', resolveTenant, insumoCtrl.obtenerComprasHoy);
-router.get('/insumos/compras/reporte', resolveTenant, insumoCtrl.obtenerReporteCompras);
-router.post('/insumos/gasto-caja', resolveTenant, insumoCtrl.registrarGastoCajaLibre);
-router.post('/insumos', resolveTenant, insumoCtrl.crearInsumo);
-router.put('/insumos/:id', resolveTenant, insumoCtrl.actualizarInsumo);
-router.put('/insumos/:id/comprar', resolveTenant, insumoCtrl.comprarInsumo);
-router.put('/insumos/:id/reiniciar', resolveTenant, insumoCtrl.reiniciarStock);
-router.delete('/insumos/:id', resolveTenant, insumoCtrl.eliminarInsumo);
-router.put('/insumos/:id/stock-exacto', resolveTenant, insumoCtrl.fijarStockExacto);
-router.get('/insumos/auditoria/activa', resolveTenant, insumoCtrl.obtenerAuditoriaActiva); // 👈 NUEVA
-router.post('/insumos/auditoria/solicitar', resolveTenant, insumoCtrl.solicitarAuditoria); // 👈 NUEVA
-router.put('/insumos/auditoria/:id/guardar', resolveTenant, insumoCtrl.guardarProgresoAuditoria); // 👈 NUEVA
-router.put('/insumos/auditoria/:id/resolver', resolveTenant, insumoCtrl.resolverAuditoria); // 👈 NUEVA
-router.put('/insumos/:id/alerta-stock', resolveTenant, insumoCtrl.actualizarAlertaStock);
-router.get('/insumos/surtido/borrador', resolveTenant, insumoCtrl.obtenerBorradorSurtido); // 👈 NUEVA
-router.put('/insumos/surtido/guardar', resolveTenant, insumoCtrl.guardarBorradorSurtido); // 👈 NUEVA
-router.post('/insumos/surtido/aplicar', resolveTenant, insumoCtrl.aplicarSurtido); // 👈 NUEVA
-router.get('/recetas/:producto_id', resolveTenant, recetaCtrl.obtenerReceta);
-router.post('/recetas', resolveTenant, recetaCtrl.agregarInsumoReceta);
-router.delete('/recetas/:id', resolveTenant, recetaCtrl.eliminarInsumoReceta);
-// 👇 NUEVAS RUTAS: CRUD de Sub-Recetas (Preparaciones Base)
-router.get('/sub-recetas', resolveTenant, recetaCtrl.obtenerSubRecetas);
-router.post('/sub-recetas', resolveTenant, recetaCtrl.crearSubReceta);
-router.put('/sub-recetas/:id', resolveTenant, recetaCtrl.actualizarSubReceta);
-router.delete('/sub-recetas/:id', resolveTenant, recetaCtrl.eliminarSubReceta);
+router.use(require('./insumo.routes')); // 📦 Insumos, auditoría y surtido (en capas)
+router.use(require('./receta.routes')); // 🍲 Recetas, sub-recetas, opciones de producto y aprobación
+router.use(require('./capturaReceta.routes')); // 🧪 Captura de recetas en Caja (Admin solicita → Caja mide → Admin aprueba)
 
 // ==========================================
 // 🚚 PROVEEDORES Y CONTROL DE GASTOS
@@ -529,10 +502,16 @@ router.put('/omnichannel/chats/:id/pausa', resolveTenant, requerirPersonalPOS, o
 router.put('/omnichannel/chats/:id/cerrar', resolveTenant, requerirPersonalPOS, omnichannelChatCtrl.cerrarChat);
 router.get('/omnichannel/status-publico', resolveTenant, omnichannelCtrl.getStatusPublico);
 
-// 📱 FASE 4b: Baileys (solo admin del negocio, siempre por empresa)
-router.get('/omnichannel/baileys/estado', resolveTenant, requerirPersonalPOS, baileysCtrl.soloAdmin, baileysCtrl.estado);
-router.post('/omnichannel/baileys/conectar', resolveTenant, requerirPersonalPOS, baileysCtrl.soloAdmin, baileysCtrl.conectar);
+// 📱 FASE 4b: Baileys — admin siempre; personal de Caja solo si cumple los filtros de IA (validado en servidor)
+router.get('/omnichannel/baileys/elegibilidad', resolveTenant, requerirPersonalPOS, baileysCtrl.elegibilidad);
+router.get('/omnichannel/baileys/lineas', resolveTenant, requerirPersonalPOS, baileysCtrl.adminOCajaElegible, baileysCtrl.estadoLineas);
+router.get('/omnichannel/baileys/estado', resolveTenant, requerirPersonalPOS, baileysCtrl.adminOCajaElegible, baileysCtrl.estado);
+router.get('/omnichannel/baileys/:linea/estado', resolveTenant, requerirPersonalPOS, baileysCtrl.adminOCajaElegible, baileysCtrl.estado);
+router.post('/omnichannel/baileys/conectar', resolveTenant, requerirPersonalPOS, baileysCtrl.adminOCajaElegible, baileysCtrl.conectar);
+router.post('/omnichannel/baileys/:linea/conectar', resolveTenant, requerirPersonalPOS, baileysCtrl.adminOCajaElegible, baileysCtrl.conectar);
+// 🔐 Desvincular sigue siendo exclusivo del administrador
 router.post('/omnichannel/baileys/desconectar', resolveTenant, requerirPersonalPOS, baileysCtrl.soloAdmin, baileysCtrl.desconectar);
+router.post('/omnichannel/baileys/:linea/desconectar', resolveTenant, requerirPersonalPOS, baileysCtrl.soloAdmin, baileysCtrl.desconectar);
 
 // ==========================================
 // 🧠 MÓDULO AISLADO: CONFIGURACION OPERATIVA
@@ -729,9 +708,7 @@ setInterval(async () => {
     }
 
     // 👇 NUEVO: Alertas push de stock bajo configuradas por insumo (independientes de Proveedores)
-    if (insumoCtrl.verificarAlertasStockPersonalizado) {
-      await insumoCtrl.verificarAlertasStockPersonalizado(globalIo);
-    }
+    await AlertaStockService.verificarAlertas(globalIo); // 📦 empresa por empresa, aviso solo a su sala
 
   } catch (error) {
     console.error("Error en el Vigilante de Horarios/Stock (Cron):", error);

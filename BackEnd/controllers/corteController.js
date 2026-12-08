@@ -140,6 +140,8 @@ exports.guardarCorte = async (req, res) => {
             );
         }  
 
+        const io = req.app.get('io');
+        if (io) io.to(`empresa_${empresaId}`).emit('corte_actualizado', { corte_id: result.rows[0].id });
         res.json({ success: true, corte: result.rows[0] });
     } catch (error) {
         console.error("Error al guardar corte:", error);

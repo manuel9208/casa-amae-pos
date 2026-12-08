@@ -27,6 +27,11 @@ const TurnosCaja = ({ periodo, cortesDelDia, corteSeleccionadoId, setCorteSelecc
                     }`}
                 >
                     <User size={16} /> Turno {i + 1}: {c.usuario_nombre || 'Cajero'}
+                    {c._enCurso && (
+                        <span className="flex items-center gap-1 text-[10px] font-black uppercase tracking-widest text-emerald-500">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> En vivo
+                        </span>
+                    )}
                 </button>
             ))}
         </div>

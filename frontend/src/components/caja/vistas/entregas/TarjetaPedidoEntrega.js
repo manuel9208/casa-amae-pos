@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { MapPin, Phone, User, Bike, CheckCircle2, DollarSign, XCircle, Utensils, Package, AlertTriangle, Banknote } from 'lucide-react';
 import { apiFetch } from '../../../../utils/apiFetch';
+import { leerContactoPedido } from '../../../../utils/pedidoContacto';
 
 const TarjetaPedidoEntrega = ({
     pedido,
@@ -14,7 +15,8 @@ const TarjetaPedidoEntrega = ({
     renderBotonAgregarPlatillo,
     empleadosPOS,
     esB2B, 
-    apiUrl 
+    apiUrl,
+    modoReparto = 'app'
 }) => {
     const [repartidorId, setRepartidorId] = useState(pedido.repartidor_id || '');
     const [confirmarAnular, setConfirmarAnular] = useState(false);
@@ -25,37 +27,31 @@ const TarjetaPedidoEntrega = ({
     const [costoExterno, setCostoExterno] = useState('');
     
     const [oculto, setOculto] = useState(false);
-    const telefono = getTelefonoExtraido(pedido);
+    const [confirmarAsistido, setConfirmarAsistido] = useState(false); // 🛵 modo sin pantalla
+    const contacto = leerContactoPedido(pedido);
+    const telefono = contacto.telefono || getTelefonoExtraido(pedido);
     const repartidores = (empleadosPOS || []).filter(emp => String(emp.rol).toLowerCase().includes('repart'));
     const faltaPagar = ['Pendiente', 'Por Cobrar'].includes(pedido.metodo_pago);
     const esDomicilio = pedido.tipo_consumo === 'Domicilio';
     const esLocal = pedido.tipo_consumo === 'Local' || pedido.tipo_consumo === 'Local / Mostrador';
+    // 🛵 Modo de reparto: con repartidores propios (app o asistido) o solo externos
+    const usaRepartidoresPropios = ['app', 'asistido'].includes(modoReparto);
+    const esAsistido = modoReparto === 'asistido';
+    const nombreRepartidorElegido = repartidores.find(r => String(r.id) === String(repartidorId))?.nombre || '';
+    // Sin pagar = deuda del repartidor (Entregado). Ya pagado = nada que liquidar (Liquidado).
+    const confirmarEntregaAsistida = () => {
+        handleActualizarEstado(pedido.id, faltaPagar ? 'Entregado' : 'Liquidado', { repartidor_id: repartidorId });
+        setConfirmarAsistido(false);
+    };
 
     // 🆕 Alerta visual de espera prolongada (campo real: fecha_creacion)
     const fechaCreacionRaw = pedido.fecha_creacion || pedido.created_at || pedido.fecha_pedido;
     const minutosEsperando = fechaCreacionRaw ? (Date.now() - new Date(fechaCreacionRaw).getTime()) / 60000 : 0;
     const esperaCritica = minutosEsperando >= 10; // 🔶 10+ minutos: se resalta en rojo
-    const instruccionCobro = pedido.direccion_entrega ? (pedido.direccion_entrega.match(/\[(.*?)\]/) ? pedido.direccion_entrega.match(/\[(.*?)\]/)[1] : null) : null;
-    let direccionLimpia = pedido.direccion_entrega || '';
-    let clienteExtraido = pedido.cliente_nombre || 'Invitado';
-
-    if (direccionLimpia.includes('A NOMBRE DE:')) {
-        const match = direccionLimpia.match(/A NOMBRE DE:\s*([^|]+)/i);
-        if (match && match[1]) {
-            clienteExtraido = match[1].trim();
-        }
-    }
-
-    direccionLimpia = direccionLimpia
-        .replace(/\[.*?\]/g, '')
-        .replace(/A NOMBRE DE:\s*([^|]+)/gi, '')
-        .replace(/TEL:\s*\d*/gi, '')
-        .replace(/PEDIDO POR TELÉFONO - CONTACTO:\s*\d*/gi, '')
-        .split('|')
-        .map(parte => parte.trim())
-        .filter(parte => parte.length > 0)
-        .join(', ')
-        .trim();
+    // Contacto estandarizado: columnas limpias primero, texto antiguo como respaldo
+    const instruccionCobro = contacto.textoCobro;
+    const direccionLimpia = contacto.direccion || '';
+    const clienteExtraido = contacto.nombre;
 
     const handleActualizarEstado = async (id, nuevoEstado, extras = {}) => {
         setOculto(true); 
@@ -116,6 +112,19 @@ const TarjetaPedidoEntrega = ({
             setModalPago(pedido);
         }
     };
+
+    // 💳 Cobrado desde Entregas = entregado: al quedar pagado se cierra solo (no aplica a Domicilio ni Mesa)
+    const cobroIniciadoAqui = useRef(false);
+    const cobrarYEntregar = () => {
+        cobroIniciadoAqui.current = true;
+        handleAbrirPago();
+    };
+    useEffect(() => {
+        if (!cobroIniciadoAqui.current || faltaPagar || esDomicilio || pedido.mesa || esB2B) return;
+        cobroIniciadoAqui.current = false;
+        if (pedido.estado_preparacion === 'Listo') handleActualizarEstado(pedido.id, 'Finalizado');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [faltaPagar, pedido.estado_preparacion]);
 
     const deshabilitado = isSubmitting || limpiandoMesas || procesandoLocal;
 
@@ -185,7 +194,7 @@ const TarjetaPedidoEntrega = ({
                 </div>
 
                 {/* SELECTOR DE REPARTIDOR */}
-                {esDomicilio && (
+                {esDomicilio && usaRepartidoresPropios && (
                     <div className="mb-4 bg-slate-50 p-3 rounded-xl border border-slate-200 shadow-inner">
                         <label className="text-[10px] font-black uppercase text-slate-400 mb-1 flex items-center gap-1">
                             <Bike size={12} /> Asignar Repartidor
@@ -216,9 +225,11 @@ const TarjetaPedidoEntrega = ({
 
                     {esDomicilio && faltaPagar ? (
                         <div className="flex flex-col gap-2">
-                            <button disabled={deshabilitado || !repartidorId} onClick={() => handleActualizarEstado(pedido.id, 'En Camino', { repartidor_id: repartidorId })} className={`w-full font-black text-xs md:text-sm uppercase tracking-widest py-3 md:py-4 rounded-xl shadow-sm transition-all flex justify-center items-center gap-2 ${!repartidorId ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed' : 'bg-slate-800 hover:bg-indigo-600 text-white shadow-slate-800/30 active:scale-95'}`}>
-                                <Bike size={18} /> Mandar a Repartir (Local)
-                            </button>
+                            {usaRepartidoresPropios && (
+                                <button disabled={deshabilitado || !repartidorId} onClick={() => esAsistido ? setConfirmarAsistido(true) : handleActualizarEstado(pedido.id, 'En Camino', { repartidor_id: repartidorId })} className={`w-full font-black text-xs md:text-sm uppercase tracking-widest py-3 md:py-4 rounded-xl shadow-sm transition-all flex justify-center items-center gap-2 ${!repartidorId ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed' : 'bg-slate-800 hover:bg-indigo-600 text-white shadow-slate-800/30 active:scale-95'}`}>
+                                    <Bike size={18} /> {esAsistido ? 'Entregado por Repartidor' : 'Mandar a Repartir (Local)'}
+                                </button>
+                            )}
                             
                             <div className="flex gap-2">
                                 <button disabled={deshabilitado || repartidorId !== ''} onClick={handleAbrirPago} className={`flex-1 font-black text-[10px] md:text-xs uppercase tracking-widest py-3 rounded-xl shadow-sm transition-all flex justify-center items-center gap-1 ${repartidorId !== '' ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed' : 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-emerald-500/30 active:scale-95'}`}>
@@ -245,16 +256,18 @@ const TarjetaPedidoEntrega = ({
                                 </button>
                             </div>
                         ) : (
-                            <button disabled={deshabilitado} onClick={handleAbrirPago} className="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-black text-xs md:text-sm uppercase tracking-widest py-3 md:py-4 rounded-xl shadow-lg shadow-emerald-500/30 transition-all active:scale-95 flex justify-center items-center gap-2 disabled:opacity-50">
+                            <button disabled={deshabilitado} onClick={cobrarYEntregar} className="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-black text-xs md:text-sm uppercase tracking-widest py-3 md:py-4 rounded-xl shadow-lg shadow-emerald-500/30 transition-all active:scale-95 flex justify-center items-center gap-2 disabled:opacity-50">
                                 <DollarSign size={18} /> Cobrar Orden
                             </button>
                         )
                     ) : (
                         esDomicilio ? (
                             <div className="flex flex-col gap-2">
-                                <button disabled={deshabilitado || !repartidorId} onClick={() => handleActualizarEstado(pedido.id, 'En Camino', { repartidor_id: repartidorId })} className={`w-full font-black text-xs md:text-sm uppercase tracking-widest py-3 md:py-4 rounded-xl shadow-sm transition-all flex justify-center items-center gap-2 ${!repartidorId ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed' : 'bg-slate-800 hover:bg-indigo-600 text-white shadow-slate-800/30 active:scale-95'}`}>
-                                    <Bike size={18} /> Despachar (En Camino)
-                                </button>
+                                {usaRepartidoresPropios && (
+                                    <button disabled={deshabilitado || !repartidorId} onClick={() => esAsistido ? setConfirmarAsistido(true) : handleActualizarEstado(pedido.id, 'En Camino', { repartidor_id: repartidorId })} className={`w-full font-black text-xs md:text-sm uppercase tracking-widest py-3 md:py-4 rounded-xl shadow-sm transition-all flex justify-center items-center gap-2 ${!repartidorId ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed' : 'bg-slate-800 hover:bg-indigo-600 text-white shadow-slate-800/30 active:scale-95'}`}>
+                                        <Bike size={18} /> {esAsistido ? 'Entregado por Repartidor' : 'Despachar (En Camino)'}
+                                    </button>
+                                )}
                                 <button disabled={deshabilitado || repartidorId !== ''} onClick={() => setModalGastoExterno(true)} className={`w-full font-black text-xs md:text-sm uppercase tracking-widest py-3 md:py-4 rounded-xl shadow-sm transition-all flex justify-center items-center gap-2 ${repartidorId !== '' ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed' : 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-emerald-500/30 active:scale-95'}`}>
                                     <Package size={18} /> Entregar a Externo
                                 </button>
@@ -268,6 +281,28 @@ const TarjetaPedidoEntrega = ({
                     )}
                 </div>
             </div>
+
+            {/* 🛵 MODAL CONFIRMAR ENTREGA ASISTIDA (repartidor sin pantalla) */}
+            {confirmarAsistido && (
+                <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-[9999] flex items-center justify-center p-4 animate-in fade-in duration-200">
+                    <div className="bg-white rounded-[40px] p-8 max-w-sm w-full shadow-2xl text-center border border-slate-100 animate-in zoom-in-95">
+                        <div className="w-20 h-20 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center mx-auto mb-6 shadow-inner">
+                            <Bike size={40} />
+                        </div>
+                        <h3 className="text-2xl font-black text-slate-800 mb-2">¿Pedido entregado?</h3>
+                        <p className="text-slate-500 font-medium mb-8 leading-relaxed">
+                            Orden <strong>#{pedido.numero_pedido}</strong> entregada por <strong>{nombreRepartidorElegido}</strong>.
+                            {faltaPagar
+                                ? <> Quedará como deuda de <strong>${Number(pedido.total || 0).toFixed(2)}</strong> en "Por Liquidar".</>
+                                : <> Ya estaba pagado: se cierra sin deuda.</>}
+                        </p>
+                        <div className="flex gap-4">
+                            <button onClick={() => setConfirmarAsistido(false)} className="flex-1 py-4 bg-slate-100 text-slate-600 font-black rounded-2xl hover:bg-slate-200 transition active:scale-95">Volver</button>
+                            <button onClick={confirmarEntregaAsistida} className="flex-1 py-4 bg-indigo-600 text-white font-black rounded-2xl shadow-lg shadow-indigo-600/30 hover:bg-indigo-700 transition active:scale-95">Sí, entregado</button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* MODAL CANCELAR */}
             {confirmarAnular && (

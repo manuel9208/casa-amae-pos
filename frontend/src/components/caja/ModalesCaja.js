@@ -32,6 +32,7 @@ const ModalesCaja = ({
   modalMermas, setModalMermas,
   combosActivos,
   usaCocina,
+  modoReparto, // 🛵 llega desde Caja.js
   mesaObligatoria, modalCobrarDiferencia, setModalCobrarDiferencia, confirmarCobroDiferenciaPlatillo,
   modalAgregarPlatillo, setModalAgregarPlatillo, confirmarItemsAgregarPlatillo
 }) => {  
@@ -110,6 +111,7 @@ const ModalesCaja = ({
         combosActivos={combosActivos}
         usaCocina={usaCocina}
         mesaObligatoria={mesaObligatoria}
+        modoReparto={modoReparto}
       />  
 
       <ModalIdentificar modalIdentificar={modalIdentificar} setModalIdentificar={setModalIdentificar} pasoIdentificar={pasoIdentificar} setPasoIdentificar={setPasoIdentificar} telClienteNuevo={telClienteNuevo} setTelClienteNuevo={setTelClienteNuevo} datosNuevoCliente={datosNuevoCliente} setDatosNuevoCliente={setDatosNuevoCliente} buscarClienteParaPedido={buscarClienteParaPedido} registrarClienteParaPedido={registrarClienteParaPedido} isSubmitting={isSubmitting} onGoToKiosco={onGoToKiosco} />

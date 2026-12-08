@@ -59,6 +59,7 @@ const AdminPanel = ({ user, onLogout, onGoToKiosco }) => {
   const canViewAsistencia = isGlobalAdmin || user?.permisos?.asistencia === true;
   const canViewIA = isGlobalAdmin || user?.permisos?.ia === true;
   const canViewConfigOperativa = isGlobalAdmin || user?.permisos?.configuracion === true;
+  const canEditAvisoPrivacidad = isGlobalAdmin || user?.permisos?.aviso_privacidad === true;
 // 👇 NUEVO: Admin Empresas es EXCLUSIVO del Admin Global — sin override por permisos,
 // a propósito, para que nadie más pueda habilitarlo aunque tenga todos los permisos activos.
 const canViewEmpresas = isGlobalAdmin;
@@ -250,6 +251,7 @@ const canViewEmpresas = isGlobalAdmin;
             {...commonProps}
             configGlobal={configGlobal}
             setConfigGlobal={setConfigGlobal}
+            puedeEditarAviso={canEditAvisoPrivacidad}
           />
         )}
         {/* 🍳 NUEVO ESPACIO: Flujo Operativo (Cocina Sí/No), 100% independiente de configGlobal */}

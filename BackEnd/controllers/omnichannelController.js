@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { evaluarElegibilidadBaileys } = require('../utils/elegibilidadBaileys');
 
 // 🔒 Enmascarado de secretos: 4 primeros + "..." + 4 últimos (o solo "..." si es corto).
 // Todo valor que contenga "..." se considera "no modificado" al guardar.
@@ -134,5 +135,15 @@ exports.getStatusPublico = async (req, res) => {
   } catch (error) {
     console.error('🚨 Error en getStatusPublico:', error);
     res.status(500).json({ success: false, tier_premium: false, kiosco_ia_activo: false });
+  }
+};
+
+// 📱 Caja: ¿esta empresa puede vincular líneas? Solo sí/no y el motivo, nunca las llaves.
+exports.estadoVinculacionCaja = async (req, res) => {
+  try {
+    res.json({ success: true, ...(await evaluarElegibilidadBaileys(req.empresa_id)) });
+  } catch (error) {
+    console.error('🚨 Error en estadoVinculacionCaja:', error.message);
+    res.status(500).json({ success: false, puede_vincular: false });
   }
 };

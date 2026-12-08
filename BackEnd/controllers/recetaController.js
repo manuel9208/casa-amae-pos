@@ -27,87 +27,68 @@ exports.inicializarTablasRecetas = async () => {
 };
 
 exports.obtenerReceta = async (req, res) => {
-    const { producto_id } = req.params; // Puede ser un producto_id, ingrediente_id o sub_receta_id dependiendo del modo/origen
+    const { producto_id } = req.params; // Puede ser un producto_id, ingrediente_id o sub_receta_id según el modo/origen
     const modo = req.query.modo || 'platillos';
 
-    // 👇 CORRECCIÓN QUIRÚRGICA: Quitamos el "r." para evitar romper el scope de la subconsulta en PostgreSQL
+    // Lista blanca: la columna nunca sale de texto libre del cliente
     let colFiltro = modo === 'extras' ? 'ingrediente_id' : 'producto_id';
-    if (req.query.origen === 'sub_receta') colFiltro = 'sub_receta_id'; // 👈 NUEVO: retrocompatible, no toca llamadas con modo=platillos/extras
+    if (req.query.origen === 'sub_receta') colFiltro = 'sub_receta_id';
 
     const empresaId = req.empresa_id; // 🆕 TENANT
     try {
+        // 🆕 OPCIÓN B: recetas.sub_producto_id apunta a sub_recetas.id.
+        // Las bases no llevan empaques (no tienen "opciones"): su costo = solo insumos (incluye bases anidadas).
         const query = `
-        WITH RECURSIVE EmpaquesCosto AS (
-            SELECT p.id as producto_id,
-            COALESCE(SUM(
-                ((i.costo_presentacion::numeric / COALESCE(NULLIF(i.cantidad_presentacion::numeric, 0), 1)) / COALESCE(NULLIF(i.factor_rendimiento::numeric, 0), 1)) * (emp->>'cantidad')::numeric
-            ), 0) as costo_empaques_batch
-            FROM productos p
-            LEFT JOIN LATERAL jsonb_array_elements(
-                CASE WHEN jsonb_typeof(p.opciones) = 'array' THEN p.opciones ELSE '[]'::jsonb END
-            ) AS opt ON opt->>'categoria' = 'EmpaquesUnicos'
-            LEFT JOIN LATERAL jsonb_array_elements(
-                CASE WHEN jsonb_typeof(opt->'empaques') = 'array' THEN opt->'empaques' ELSE '[]'::jsonb END
-            ) AS emp ON true
-            LEFT JOIN insumos i ON i.id = NULLIF(emp->>'insumo_id', '')::int AND i.empresa_id = $2
-            WHERE p.empresa_id = $2
-            GROUP BY p.id
-        ),
-        Explosion AS (
+        WITH RECURSIVE Explosion AS (
             SELECT
-                r.producto_id AS root_producto_id,
+                r.sub_receta_id AS root_sub_receta_id,
                 r.insumo_id,
                 r.sub_producto_id,
                 r.cantidad_usada::numeric AS qty_factor
             FROM recetas r
-            WHERE r.producto_id IN (SELECT sub_producto_id FROM recetas WHERE ${colFiltro} = $1 AND sub_producto_id IS NOT NULL AND empresa_id = $2)
+            WHERE r.sub_receta_id IN (
+                SELECT sub_producto_id FROM recetas
+                WHERE ${colFiltro} = $1 AND sub_producto_id IS NOT NULL AND empresa_id = $2
+            )
             AND r.empresa_id = $2
             UNION ALL
             SELECT
-                e.root_producto_id,
+                e.root_sub_receta_id,
                 r.insumo_id,
                 r.sub_producto_id,
-                ((e.qty_factor / COALESCE(NULLIF(p.rendimiento::numeric, 0), 1)) * r.cantidad_usada::numeric)::numeric
+                ((e.qty_factor / COALESCE(NULLIF(sr.rendimiento::numeric, 0), 1)) * r.cantidad_usada::numeric)::numeric
             FROM Explosion e
-            JOIN productos p ON e.sub_producto_id = p.id AND p.empresa_id = $2
-            JOIN recetas r ON r.producto_id = p.id AND r.empresa_id = $2
+            JOIN sub_recetas sr ON e.sub_producto_id = sr.id AND sr.empresa_id = $2
+            JOIN recetas r ON r.sub_receta_id = sr.id AND r.empresa_id = $2
             WHERE e.sub_producto_id IS NOT NULL
         ),
         CostoTotalSubrecetas AS (
             SELECT
-                e.root_producto_id as producto_id,
-                COALESCE(SUM(CASE WHEN e.insumo_id IS NOT NULL THEN
-                    ((i.costo_presentacion::numeric / COALESCE(NULLIF(i.cantidad_presentacion::numeric, 0), 1)) / COALESCE(NULLIF(i.factor_rendimiento::numeric, 0), 1)) * e.qty_factor
-                ELSE 0 END), 0)
-                +
-                COALESCE(SUM(CASE WHEN e.sub_producto_id IS NOT NULL THEN
-                    (ec_sub.costo_empaques_batch / COALESCE(NULLIF(p_sub.rendimiento::numeric, 0), 1)) * e.qty_factor
-                ELSE 0 END), 0)
-                +
-                COALESCE(MAX(ec_root.costo_empaques_batch), 0) as costo_total_bruto
+                e.root_sub_receta_id AS sub_receta_id,
+                COALESCE(SUM(
+                    ((i.costo_presentacion::numeric / COALESCE(NULLIF(i.cantidad_presentacion::numeric, 0), 1))
+                      / COALESCE(NULLIF(i.factor_rendimiento::numeric, 0), 1)) * e.qty_factor
+                ), 0) AS costo_total_bruto
             FROM Explosion e
-            LEFT JOIN insumos i ON e.insumo_id = i.id AND i.empresa_id = $2
-            LEFT JOIN productos p_sub ON e.sub_producto_id = p_sub.id AND p_sub.empresa_id = $2
-            LEFT JOIN EmpaquesCosto ec_sub ON e.sub_producto_id = ec_sub.producto_id
-            LEFT JOIN EmpaquesCosto ec_root ON e.root_producto_id = ec_root.producto_id
-            GROUP BY e.root_producto_id
+            JOIN insumos i ON e.insumo_id = i.id AND i.empresa_id = $2
+            GROUP BY e.root_sub_receta_id
         )
-        SELECT r.id, r.producto_id, r.cantidad_usada, r.sabor_nombre, r.ingrediente_id,
-        r.insumo_id, i.nombre as insumo_nombre, i.unidad_medida,
+        SELECT r.id, r.producto_id, r.sub_receta_id, r.cantidad_usada, r.sabor_nombre, r.ingrediente_id,
+        r.insumo_id, i.nombre AS insumo_nombre, i.unidad_medida,
         i.costo_presentacion, i.cantidad_presentacion, i.factor_rendimiento, i.tipo_rendimiento,
-        r.sub_producto_id, p.nombre as sub_producto_nombre, p.rendimiento as sub_producto_rendimiento,
-        ((i.costo_presentacion::numeric / COALESCE(NULLIF(i.cantidad_presentacion::numeric, 0), 1)) / COALESCE(NULLIF(i.factor_rendimiento::numeric, 0), 1)) as costo_unitario_real,
-        (SELECT (ca.costo_total_bruto / COALESCE(NULLIF(p_sub.rendimiento::numeric, 0), 1))
-        FROM CostoTotalSubrecetas ca
-        JOIN productos p_sub ON p_sub.id = ca.producto_id AND p_sub.empresa_id = $2
-        WHERE ca.producto_id = r.sub_producto_id) as costo_subreceta
+        r.sub_producto_id, sr.nombre AS sub_producto_nombre, sr.rendimiento AS sub_producto_rendimiento,
+        sr.unidad_rendimiento AS sub_producto_unidad,
+        ((i.costo_presentacion::numeric / COALESCE(NULLIF(i.cantidad_presentacion::numeric, 0), 1)) / COALESCE(NULLIF(i.factor_rendimiento::numeric, 0), 1)) AS costo_unitario_real,
+        (SELECT ca.costo_total_bruto / COALESCE(NULLIF(sr.rendimiento::numeric, 0), 1)
+           FROM CostoTotalSubrecetas ca
+          WHERE ca.sub_receta_id = r.sub_producto_id) AS costo_subreceta
         FROM recetas r
         LEFT JOIN insumos i ON r.insumo_id = i.id AND i.empresa_id = $2
-        LEFT JOIN productos p ON r.sub_producto_id = p.id AND p.empresa_id = $2
+        LEFT JOIN sub_recetas sr ON r.sub_producto_id = sr.id AND sr.empresa_id = $2
         WHERE r.${colFiltro} = $1 AND r.empresa_id = $2
-        `; // 🔒 FILTRO EMPRESA aplicado en TODOS los niveles del motor de costeo (3 CTEs + consulta final)
+        `; // 🔒 FILTRO EMPRESA en todos los niveles
 
-        const result = await db.query(query, [producto_id, empresaId]); // 🆕 TENANT: $2
+        const result = await db.query(query, [producto_id, empresaId]);
         res.json(result.rows);
     } catch (error) {
         console.error("Error al obtener receta:", error);
@@ -121,30 +102,36 @@ exports.agregarInsumoReceta = async (req, res) => {
     const empresaId = req.empresa_id; // 🆕 TENANT
 
     try {
-        // 🛡️ ESCUDO ANTI-BUCLES INFINITOS (Solo aplica si estamos costeando un Producto, no un Extra ni una Sub-Receta)
-        if (sub_producto_id && producto_id) {
-            // 1. Validar que no se agregue a sí mismo
-            if (Number(producto_id) === Number(sub_producto_id)) {
-                return res.status(400).json({ error: 'Advertencia: Un producto no puede ser ingrediente de sí mismo.' });
+        // 🛡️ OPCIÓN B: sub_producto_id es una BASE (tabla sub_recetas)
+        if (sub_producto_id) {
+            // 1. La base debe existir y ser de ESTA empresa
+            const baseCheck = await db.query('SELECT id FROM sub_recetas WHERE id = $1 AND empresa_id = $2', [sub_producto_id, empresaId]);
+            if (baseCheck.rows.length === 0) {
+                return res.status(400).json({ error: 'La sub-receta indicada no existe o no pertenece a tu negocio.' });
             }
 
-            // 2. Validar recursividad profunda (Evitar que A -> B -> C -> A)
-            const checkBucleQuery = `
-            WITH RECURSIVE Descendientes AS (
-                SELECT sub_producto_id FROM recetas WHERE producto_id = $1 AND sub_producto_id IS NOT NULL AND empresa_id = $3
-                UNION ALL
-                SELECT r.sub_producto_id FROM recetas r
-                INNER JOIN Descendientes d ON r.producto_id = d.sub_producto_id
-                WHERE r.sub_producto_id IS NOT NULL AND r.empresa_id = $3
-            )
-            SELECT sub_producto_id FROM Descendientes WHERE sub_producto_id = $2 LIMIT 1;
-            `; // 🔒 FILTRO EMPRESA — escudo anti-bucles aislado por empresa
-            const bucleCheck = await db.query(checkBucleQuery, [producto_id, sub_producto_id, empresaId]); // 🆕 TENANT: $3
-
-            if (bucleCheck.rows.length > 0) {
-                return res.status(400).json({
-                    error: 'Bucle Infinito Detectado: No puedes agregar este sub-producto porque ya contiene a tu producto principal dentro de su propia receta.'
-                });
+            // 2. Anti-bucles: solo entre bases (A -> B -> A)
+            if (sub_receta_id) {
+                if (Number(sub_receta_id) === Number(sub_producto_id)) {
+                    return res.status(400).json({ error: 'Una base no puede ser ingrediente de sí misma.' });
+                }
+                const checkBucleQuery = `
+                WITH RECURSIVE Descendientes AS (
+                    SELECT sub_producto_id FROM recetas
+                    WHERE sub_receta_id = $1 AND sub_producto_id IS NOT NULL AND empresa_id = $3
+                    UNION
+                    SELECT r.sub_producto_id FROM recetas r
+                    INNER JOIN Descendientes d ON r.sub_receta_id = d.sub_producto_id
+                    WHERE r.sub_producto_id IS NOT NULL AND r.empresa_id = $3
+                )
+                SELECT 1 FROM Descendientes WHERE sub_producto_id = $2 LIMIT 1;
+                `;
+                const bucleCheck = await db.query(checkBucleQuery, [sub_producto_id, sub_receta_id, empresaId]);
+                if (bucleCheck.rows.length > 0) {
+                    return res.status(400).json({
+                        error: 'Bucle detectado: esa base ya contiene (directa o indirectamente) a la base que estás editando.'
+                    });
+                }
             }
         }
 

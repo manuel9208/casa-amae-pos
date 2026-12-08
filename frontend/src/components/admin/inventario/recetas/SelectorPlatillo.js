@@ -7,12 +7,12 @@ const SelectorPlatillo = ({
   rendimientoCalculadora, setRendimientoCalculadora, unidadRendimiento, setUnidadRendimiento,
   modoCosteo = 'platillos', setModoCosteo,
   ingredientes = [], extraActivoId, setExtraActivoId,
-  saboresConfigurados = [], saborActivo = 'Base', setSaborActivo
+  saboresConfigurados = [], saborActivo = 'Base', setSaborActivo,
+  tipoRecetaActiva = 'producto', setTipoRecetaActiva
 }) => {  
 
   // 👇 NUEVA REGLA: Detectar si seleccionó una sub-receta pura (Bases)
-  const subRecetaActiva = subRecetasDB?.find(s => String(s.id) === String(recetaActivaId));
-  const esBaseActiva = !!subRecetaActiva;
+  const esBaseActiva = tipoRecetaActiva === 'base' && !!recetaActivaId;
 
   // 👇 NUEVA REGLA: Los platillos son 100% productos reales filtrados
   const platillos = (productos || [])
@@ -94,17 +94,25 @@ const SelectorPlatillo = ({
                 )}
               </div>
             </div>  
-            <select value={recetaActivaId} onChange={e => { setRecetaActivaId(e.target.value); if(setSaborActivo) setSaborActivo('Base'); }} className="w-full p-4 bg-white border border-blue-200 rounded-2xl outline-none focus:ring-2 focus:ring-blue-500 font-bold text-lg cursor-pointer shadow-sm">
+            <select
+              value={recetaActivaId ? `${tipoRecetaActiva === 'base' ? 'base' : 'prod'}_${recetaActivaId}` : ''}
+              onChange={e => {
+                const [tipo, id] = e.target.value ? e.target.value.split('_') : ['prod', ''];
+                if (setTipoRecetaActiva) setTipoRecetaActiva(tipo === 'base' ? 'base' : 'producto');
+                setRecetaActivaId(id || '');
+                if (setSaborActivo) setSaborActivo('Base');
+              }}
+              className="w-full p-4 bg-white border border-blue-200 rounded-2xl outline-none focus:ring-2 focus:ring-blue-500 font-bold text-lg cursor-pointer shadow-sm"
+            >
               <option value="">Seleccionar del Menú...</option>
               {platillos.length > 0 && (
                 <optgroup label="🍽️ PLATILLOS PRINCIPALES">
-                  {platillos.map(p => <option key={p.id} value={p.id}>{p.emoji || '🍽️'} {p.nombre}</option>)}
+                  {platillos.map(p => <option key={`prod_${p.id}`} value={`prod_${p.id}`}>{p.emoji || '🍽️'} {p.nombre}</option>)}
                 </optgroup>
               )}
               {bases.length > 0 && (
                 <optgroup label="🥣 PREPARACIONES BASE (Sub-Recetas)">
-                  {/* 👇 MAGIA VISUAL: Le quitamos la palabra (Base) a la pantalla usando .replace() para que se vea limpio */}
-                  {bases.map(p => <option key={p.id} value={p.id}>{p.emoji || '🥣'} {p.nombre.replace(/\(Base\)/gi, '').trim()}</option>)}
+                  {bases.map(p => <option key={`base_${p.id}`} value={`base_${p.id}`}>{p.emoji || '🥣'} {p.nombre.replace(/\(Base\)/gi, '').trim()}</option>)}
                 </optgroup>
               )}
             </select>

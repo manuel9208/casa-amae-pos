@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Printer, Edit, MapPin, Phone, User, Clock, Trash2, Eye, ClipboardList, AlertTriangle, Store, Package, MessageCircle, Wallet } from 'lucide-react';
-import TarjetaComandaMayoreo from './TarjetaComandaMayoreo';  
+import { Printer, Edit, MapPin, Phone, User, Clock, Trash2, Eye, ClipboardList, AlertTriangle, Store, Package, MessageCircle } from 'lucide-react';
+import TarjetaComandaMayoreo from './TarjetaComandaMayoreo';
+import EtiquetasPedido from './EtiquetasPedido';
 import { apiFetch } from '../../../../utils/apiFetch';
+import { infoEstado, esCancelable as pedidoEsCancelable, LEYENDA_ESTADOS } from '../../../../utils/pedidoEstados';
 
 const GestorComandasPrincipal = ({
     pedidos,
@@ -74,27 +76,7 @@ const GestorComandasPrincipal = ({
     const pedidosOrdenados = [...(pedidos || [])].sort((a, b) => b.numero_pedido - a.numero_pedido);
     const pedidosB2BOrdenados = [...pedidosB2B].sort((a, b) => b.numero_pedido - a.numero_pedido);  
 
-    const obtenerEstilosPorEstado = (estado) => {
-        switch (estado) {
-            case 'Pendiente':
-            case 'Por Confirmar':
-                return 'bg-orange-50 border-orange-200 text-orange-900 shadow-orange-500/10 hover:border-orange-400';
-            case 'Pagado':
-                return 'bg-yellow-50 border-yellow-200 text-yellow-900 shadow-yellow-500/10 hover:border-yellow-400';
-            case 'Preparando':
-            case 'Listo':
-            case 'En Camino':
-                return 'bg-blue-50 border-blue-200 text-blue-900 shadow-blue-500/10 hover:border-blue-400';
-            case 'Entregado':
-            case 'Finalizado':
-            case 'Liquidado':
-                return 'bg-emerald-50 border-emerald-200 text-emerald-900 shadow-emerald-500/10 hover:border-emerald-400';
-            case 'Cancelado':
-                return 'bg-red-50 border-red-200 text-red-900 shadow-red-500/10 hover:border-red-400';
-            default:
-                return 'bg-slate-50 border-slate-200 text-slate-900 hover:border-slate-300';
-        }
-    };  
+    // Colores y textos de estado: frontend/src/utils/pedidoEstados.js (única fuente)
 
     const obtenerHoraFormateada = (fechaStr) => {
         if (!fechaStr) return '--:--';
@@ -152,9 +134,15 @@ const GestorComandasPrincipal = ({
                     <h1 className="text-2xl md:text-3xl font-black text-slate-900 mt-2 tracking-tight">
                         Todas las Comandas
                     </h1>
-                    <p className="text-slate-500 text-xs md:text-sm font-medium mt-1 flex items-center gap-2">
-                        Monitor general de operaciones. <span className="w-2 h-2 rounded-full bg-orange-400"></span> Pendientes <span className="w-2 h-2 rounded-full bg-yellow-400"></span> Pagados <span className="w-2 h-2 rounded-full bg-blue-400"></span> Cocina <span className="w-2 h-2 rounded-full bg-emerald-400"></span> Entregados
-                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs md:text-sm font-bold text-slate-700">
+                        {LEYENDA_ESTADOS.map(l => (
+                            <span key={l.texto} className="flex items-center gap-1.5">
+                                <span className={`w-3 h-3 rounded-full ${l.punto}`}></span> {l.texto}
+                            </span>
+                        ))}
+                        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-red-600"></span> Por cobrar</span>
+                        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-emerald-700"></span> Pagado</span>
+                    </div>
                 </div>  
 
                 {configDist.activa && (
@@ -186,8 +174,8 @@ const GestorComandasPrincipal = ({
                     ) : (
                         pedidosOrdenados.map(pedido => {
                             const { direccionLimpia, telefono, cliente } = procesarDireccionYContacto(pedido);
-                            const estilosTarjeta = obtenerEstilosPorEstado(pedido.estado_preparacion);
-                            const esCancelable = !['Cancelado', 'Finalizado', 'Entregado', 'Liquidado'].includes(pedido.estado_preparacion);
+                            const estado = infoEstado(pedido);
+                            const esCancelable = pedidoEsCancelable(pedido);
                             
                             let totalArticulos = 0;
                             try {
@@ -195,35 +183,18 @@ const GestorComandasPrincipal = ({
                                 totalArticulos = car.reduce((sum, item) => sum + (Number(item.cantidad) || 1), 0);
                             } catch (e) {}  
 
-                            // 👇 NUEVA LÓGICA: Procesar el pago para el desglose Mixto
-                            let pagoMixtoStr = '';
-                            if (pedido.metodo_pago === 'Mixto' && pedido.pagos_mixtos) {
-                                try {
-                                    let pm = typeof pedido.pagos_mixtos === 'string' ? JSON.parse(pedido.pagos_mixtos) : pedido.pagos_mixtos;
-                                    if (typeof pm === 'string') pm = JSON.parse(pm); // Doble parseo de seguridad
-                                    if (Array.isArray(pm)) {
-                                        pagoMixtoStr = pm.map(x => `${x.metodo}: $${Number(x.monto).toFixed(2)}`).join(' | ');
-                                    }
-                                } catch(e) {}
-                            }
+                            // Desglose Mixto: lo arma EtiquetasPedido (utils/pedidoEstados.js → desgloseMixto)
 
                             return (
-                                <div key={pedido.id} className={`p-5 md:p-6 rounded-3xl border shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 transition-all duration-200 animate-in fade-in ${estilosTarjeta}`}>
-                                    
-                                    {/* COLUMNA 1: NUMERO Y ESTADO */}
-                                    <div className="flex items-center gap-4 min-w-[140px]">
+                                <div key={pedido.id} className={`p-4 md:p-6 rounded-3xl bg-white text-slate-900 border-2 border-slate-200 border-l-[10px] ${estado.borde} shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors duration-200 ${estado.clave === 'Cancelado' ? 'opacity-70' : ''}`}>
+
+                                    {/* COLUMNA 1: NÚMERO + ESTADO · PAGO · MÉTODO · TIPO */}
+                                    <div className="flex items-start gap-3 md:gap-4 md:min-w-[260px] md:max-w-[440px]">
                                         <div className="bg-slate-900 text-white font-black text-xl md:text-2xl px-4 py-2.5 rounded-2xl shadow-sm tracking-tight shrink-0">
                                             #{pedido.numero_pedido}
                                         </div>
-                                        <div>
-                                            <span className="text-[10px] font-black uppercase bg-white/60 border border-slate-300/30 px-2 py-0.5 rounded-md shadow-sm block w-fit mb-1">
-                                                {pedido.estado_preparacion}
-                                            </span>
-                                            <span className="text-[9px] font-black uppercase bg-slate-900/10 px-2 py-0.5 rounded-md shadow-sm flex items-center w-fit">
-                                                {pedido.tipo_consumo}
-                                            </span>
-                                        </div>
-                                    </div>  
+                                        <EtiquetasPedido pedido={pedido} />
+                                    </div>
 
                                     {/* COLUMNA 2: CLIENTE Y LOGÍSTICA */}
                                     <div className="flex-1 space-y-2">
@@ -264,18 +235,7 @@ const GestorComandasPrincipal = ({
                                             )}
                                         </div>
 
-                                        {/* 👇 FIX APLICADO: Muestra del Método de Pago final con desglose si es Mixto */}
-                                        <div className="mt-2 flex flex-col gap-0.5 bg-white/50 p-2.5 rounded-xl border border-slate-900/5 w-fit shadow-sm">
-                                            <p className="text-[10px] font-black uppercase opacity-75 tracking-widest flex items-center gap-1.5">
-                                                <Wallet size={12} className="opacity-70" /> 
-                                                Pago: <span className="text-slate-800">{pedido.metodo_pago}</span>
-                                            </p>
-                                            {pedido.metodo_pago === 'Mixto' && pagoMixtoStr && (
-                                                <p className="text-[10px] font-bold text-slate-600 ml-4 flex items-center gap-1">
-                                                    <span className="text-slate-400 font-black">↳</span> {pagoMixtoStr}
-                                                </p>
-                                            )}
-                                        </div>
+                                        {/* Pago y método: se muestran en EtiquetasPedido (columna 1) */}
                                     </div>  
 
                                     {/* COLUMNA 3: METRICAS Y BOTONES */}

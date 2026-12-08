@@ -36,14 +36,23 @@ const AuditoriaIndividual = ({ corteSeleccionadoId, cortesDelDia, formaterMoneda
                                 <div className="flex justify-between text-blue-600 border-t border-slate-100 pt-2 mt-1"><span>- Retiro Gerencia:</span> <span>-{formaterMoneda(eEnt)}</span></div>
                                 <div className="flex justify-between text-blue-600"><span>- Fondo Dejado:</span> <span>-{formaterMoneda(eCaj)}</span></div>
                             </div>
-                            <div className={`p-3 rounded-2xl flex justify-between items-center ${isP ? 'bg-blue-50 text-blue-700' : isF ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
-                                <span className="font-black uppercase tracking-widest text-[10px]">
-                                    {isP ? 'Cuadre Perfecto' : isF ? 'Faltante' : 'Sobrante'}
-                                </span>
-                                <span className="font-black text-lg">
-                                    {isS ? '+' : isF ? '-' : ''}{formaterMoneda(Math.abs(dif))}
-                                </span>
-                            </div>
+                            {c._enCurso ? (
+                                <div className="p-3 rounded-2xl flex justify-between items-center bg-emerald-50 text-emerald-700">
+                                    <span className="font-black uppercase tracking-widest text-[10px] flex items-center gap-1.5">
+                                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> En curso · Debe tener
+                                    </span>
+                                    <span className="font-black text-lg">{formaterMoneda(fIni + iEfe - gas)}</span>
+                                </div>
+                            ) : (
+                                <div className={`p-3 rounded-2xl flex justify-between items-center ${isP ? 'bg-blue-50 text-blue-700' : isF ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                                    <span className="font-black uppercase tracking-widest text-[10px]">
+                                        {isP ? 'Cuadre Perfecto' : isF ? 'Faltante' : 'Sobrante'}
+                                    </span>
+                                    <span className="font-black text-lg">
+                                        {isS ? '+' : isF ? '-' : ''}{formaterMoneda(Math.abs(dif))}
+                                    </span>
+                                </div>
+                            )}
                         </div>
                     );
                 })}

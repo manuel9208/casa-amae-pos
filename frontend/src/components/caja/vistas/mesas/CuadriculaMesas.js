@@ -20,12 +20,15 @@ const CuadriculaMesas = ({ mesas, isSubmitting, limpiandoMesas, pedidos, onSelec
                 const isLibre = mesa.estado === 'Libre';
                 const isOcupada = mesa.estado === 'Ocupada';
                 const isPorPagar = mesa.estado === 'Por Pagar';
+                const pedidoVinculado = !isLibre ? pedidos.find(p => p.id === mesa.pedido_actual_id) : null;
+                const isPagada = !!pedidoVinculado && !['Pendiente', 'Por Cobrar'].includes(pedidoVinculado.metodo_pago);
 
                 let bgClass = 'bg-emerald-50 border-emerald-200 hover:bg-emerald-100 shadow-sm';
                 let textClass = 'text-emerald-700';
                 
                 if (isOcupada) { bgClass = 'bg-orange-50 border-orange-300 hover:bg-orange-100 shadow-md shadow-orange-500/20'; textClass = 'text-orange-700'; }
                 if (isPorPagar) { bgClass = 'bg-blue-50 border-blue-300 hover:bg-blue-100 shadow-md shadow-blue-500/20 animate-pulse'; textClass = 'text-blue-700'; } // Ajustado a azul para seguir la paleta financiera del sistema
+                if (isPagada) { bgClass = 'bg-violet-50 border-violet-300 hover:bg-violet-100 shadow-md shadow-violet-500/20'; textClass = 'text-violet-700'; }
 
                 return (
                    <button
@@ -33,7 +36,6 @@ const CuadriculaMesas = ({ mesas, isSubmitting, limpiandoMesas, pedidos, onSelec
                      disabled={isLibre || isSubmitting || limpiandoMesas}
                       onClick={() => {
                       if (!isLibre) {
-                        const pedidoVinculado = pedidos.find(p => p.id === mesa.pedido_actual_id);
                         if (pedidoVinculado) {
                           // 🪑 NUEVO: en vez de abrir el cobro directo, preguntamos primero
                           onSeleccionarPedidoMesa(pedidoVinculado);
@@ -45,8 +47,8 @@ const CuadriculaMesas = ({ mesas, isSubmitting, limpiandoMesas, pedidos, onSelec
                      className={`p-4 md:p-6 rounded-[24px] border-2 flex flex-col items-center justify-center text-center transition-all ${bgClass} ${!isLibre ? 'active:scale-95 cursor-pointer' : 'cursor-default opacity-80'}`}
                    >
                      <span className={`text-2xl md:text-3xl font-black mb-2 ${textClass}`}>{mesa.numero_mesa}</span>
-                     <span className={`text-[9px] md:text-[10px] font-black uppercase tracking-widest px-2 md:px-2.5 py-1 rounded bg-white shadow-sm border ${textClass} ${isOcupada ? 'border-orange-200' : isPorPagar ? 'border-blue-200' : 'border-emerald-200'}`}>
-                        {isLibre ? '🟩 Libre' : isOcupada ? '🟧 Esperando' : '🟦 Comiendo'}
+                     <span className={`text-[9px] md:text-[10px] font-black uppercase tracking-widest px-2 md:px-2.5 py-1 rounded bg-white shadow-sm border ${textClass} ${isPagada ? 'border-violet-200' : isOcupada ? 'border-orange-200' : isPorPagar ? 'border-blue-200' : 'border-emerald-200'}`}>
+                        {isLibre ? '🟩 Libre' : isPagada ? '✅ Pagada' : isOcupada ? '🟧 Esperando' : '🟦 Comiendo'}
                      </span>
                      {!isLibre && mesa.numero_pedido && (
                         <span className={`mt-3 font-black text-xs md:text-sm bg-slate-900 px-3 py-1 rounded-lg shadow-sm text-white truncate max-w-full`}>

@@ -1,10 +1,11 @@
 import React from 'react';
 import { AlertTriangle, Box, Trash2, Package } from 'lucide-react';
+import IndicadorGuardado from './IndicadorGuardado';
 
 const PanelTamanosFijos = ({
   tamanosConfigurados, productoSeleccionado, configTamanos, setConfigTamanos,
   insumosDB, empaquesDisponibles, costoTotalRecetaCalculado,
-  guardarRendimientosTamanos, actualizarEmpaqueTamanio, eliminarEmpaqueTamanio, agregarEmpaqueTamanio,
+  estadoGuardado, actualizarEmpaqueTamanio, eliminarEmpaqueTamanio, agregarEmpaqueTamanio,
   esSubReceta, porcentajeLuzAgua, onActualizarPorcentajeLuzAgua
 }) => {
   // 💡 Estado local SOLO para que el input sea editable mientras escribes.
@@ -33,9 +34,7 @@ const PanelTamanosFijos = ({
                 </h4>
                 <p className="text-xs text-orange-600 font-bold mt-0.5">Calcula el margen exacto añadiendo el costo de todos los desechables de cada tamaño.</p>
             </div>
-            <button onClick={guardarRendimientosTamanos} className="w-full sm:w-auto bg-orange-600 hover:bg-orange-700 text-white px-6 py-4 rounded-xl font-black text-xs uppercase tracking-widest transition shadow-md active:scale-95">
-                💾 Guardar Tamaños
-            </button>
+            <IndicadorGuardado estado={estadoGuardado} />
         </div>
         
         <div className="space-y-4">

@@ -6,7 +6,9 @@ exports.obtenerPedidosDisponiblesParaReparto = async (req, res) => {
   const { empresa_id } = req;
   try {
     const query = `
-      SELECT p.*, c.nombre as cliente_nombre, c.telefono as cliente_telefono,
+      SELECT p.*,
+             COALESCE(NULLIF(TRIM(p.cliente_nombre), ''), c.nombre) as cliente_nombre,
+             COALESCE(NULLIF(p.cliente_telefono, ''), c.telefono::text) as cliente_telefono,
              conf.gps_ciudad_estado, conf.gps_direccion_local
       FROM pedidos p
       LEFT JOIN clientes c ON p.cliente_id = c.id AND c.empresa_id = p.empresa_id
@@ -133,7 +135,9 @@ exports.obtenerMisViajesActivos = async (req, res) => {
   const { empresa_id } = req;
   try {
     const query = `
-      SELECT p.*, c.nombre as cliente_nombre, c.telefono as cliente_telefono,
+      SELECT p.*,
+             COALESCE(NULLIF(TRIM(p.cliente_nombre), ''), c.nombre) as cliente_nombre,
+             COALESCE(NULLIF(p.cliente_telefono, ''), c.telefono::text) as cliente_telefono,
              conf.gps_ciudad_estado, conf.gps_direccion_local
       FROM pedidos p
       LEFT JOIN clientes c ON p.cliente_id = c.id AND c.empresa_id = p.empresa_id
@@ -247,7 +251,9 @@ exports.obtenerHistorialRepartidor = async (req, res) => {
   const { empresa_id } = req;
   try {
     const query = `
-      SELECT p.*, c.nombre as cliente_nombre, c.telefono as cliente_telefono,
+      SELECT p.*,
+             COALESCE(NULLIF(TRIM(p.cliente_nombre), ''), c.nombre) as cliente_nombre,
+             COALESCE(NULLIF(p.cliente_telefono, ''), c.telefono::text) as cliente_telefono,
              conf.gps_ciudad_estado
       FROM pedidos p
       LEFT JOIN clientes c ON p.cliente_id = c.id AND c.empresa_id = p.empresa_id

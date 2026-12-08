@@ -22,6 +22,11 @@ const {
 } = require('./config/migracionMultiTenant');
 const { migrarOmnicanal } = require('./config/migracionOmnicanal'); // 🆕 Módulo Omnicanal (migración aislada)
 const { migrarDatosEmpresa } = require('./config/migracionDatosEmpresa'); // 🏢 Datos de la Empresa (migración aislada)
+const { migrarEstadosPedido } = require('./config/migracionEstadosPedido'); // 💳 estado_pago / tipo_tarjeta (fase 1)
+const { migrarAvisoPrivacidad } = require('./config/migracionAvisoPrivacidad'); // 🔏 Aviso de privacidad (única migración)
+const { migrarInsumosPendientes } = require('./config/migracionInsumosPendientes'); // 📦 Insumos registrados por Caja
+const { migrarRecetas } = require('./config/migracionRecetas'); // 🍲 Recetas: estado de aprobación + índices
+const { migrarInventario } = require('./config/migracionInventario'); // 📦 Inventario (columnas, tablas, índices e insumos ancla)
 
 const app = express();
 
@@ -163,6 +168,11 @@ async function iniciarServidor() {
     await agregarEmpresaIdATablas();    // Bloque B: empresa_id en tablas existentes
     await migrarOmnicanal();            // 🆕 Omnicanal: columnas/índices aislados (no se revierten con el Bloque B)
     await migrarDatosEmpresa();         // 🏢 Datos de la Empresa: nunca lanza error (no tumba el arranque)
+    await migrarEstadosPedido();        // 💳 Estados de cobro (fase 1): nunca lanza error
+    await migrarAvisoPrivacidad();      // 🔏 Aviso de privacidad + índices + aviso base: nunca lanza error
+    await migrarInsumosPendientes();    // 📦 Insumos por completar: nunca lanza error
+    await migrarRecetas();              // 🍲 Recetas: nunca lanza error
+    await migrarInventario();           // 📦 Inventario: nunca lanza error
 
     console.log('✅ [MULTI-TENANT] Base de datos verificada correctamente. Procediendo a levantar el servidor...');
 

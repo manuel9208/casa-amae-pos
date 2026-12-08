@@ -1,5 +1,6 @@
 import React from 'react';
-import { User, Phone, MapPin, Store, Bike, Check, X, Map, Banknote } from 'lucide-react';  
+import { User, Phone, MapPin, Store, Bike, Check, X, Map, Banknote } from 'lucide-react';
+import { leerContactoPedido } from '../../../../utils/pedidoContacto';
 
 const TarjetaPedidoConfirmar = ({
   pedido,
@@ -15,33 +16,10 @@ const TarjetaPedidoConfirmar = ({
   const telefono = getTelefonoExtraido(pedido);
   const esDomicilio = pedido.tipo_consumo === 'Domicilio';  
 
-  let instruccionCobro = null;
-  if (pedido.direccion_entrega) {
-    const matchCobro = pedido.direccion_entrega.match(/[[(](.*?(?:cambio|pagar).*?)[\])]/i);
-    if (matchCobro && matchCobro[1]) {
-      instruccionCobro = matchCobro[1].trim();
-    }
-  }
-
-  let direccionLimpia = pedido.direccion_entrega || '';
-  let clienteExtraido = pedido.cliente_nombre || 'Invitado';  
-
-  if (direccionLimpia.includes('A NOMBRE DE:')) {
-    const match = direccionLimpia.match(/A NOMBRE DE:\s*([^|]+)/i);
-    if (match && match[1]) {
-      clienteExtraido = match[1].trim();
-    }
-  }  
-
-  direccionLimpia = direccionLimpia
-    .replace(/[[(].*?(?:cambio|pagar).*?[\])]/gi, '') 
-    .replace(/A NOMBRE DE:\s*([^|]+)/gi, '')
-    .replace(/(?:TEL:|TELÉFONO:|CONTACTO:)\s*[0-9\s-]*/gi, '') 
-    .split('|')
-    .map(parte => parte.trim())
-    .filter(parte => parte.length > 0)
-    .join(', ')
-    .trim();
+  const contacto = leerContactoPedido(pedido);
+  const instruccionCobro = contacto.textoCobro;
+  const direccionLimpia = contacto.direccion;
+  const clienteExtraido = contacto.nombre;
 
   // 👇 FUNCIÓN ACTUALIZADA: Mensaje Inteligente para WhatsApp
   const generarEnlaceWhatsApp = (pedido, telefono) => {

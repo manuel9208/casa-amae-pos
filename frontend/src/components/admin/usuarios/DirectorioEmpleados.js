@@ -23,7 +23,8 @@ const DirectorioEmpleados = ({ usuariosDB, apiUrl, refrescarDatos, showAlert, sh
         pantalla_admin: false, pantalla_caja: true, pantalla_cocina: false, pantalla_repartidor: false,
         menu: false, inventario: false, catalogos: false, usuarios: false, configuracion: false, clientes: false, finanzas: false,
         corte_caja: true, cancelar_pedidos: false, compras_rapidas: false, promociones: false, mesas: false,
-        reportar_mermas: false, proveedores: false, distribucion: false, asistencia: false
+        reportar_mermas: false, proveedores: false, distribucion: false, asistencia: false,
+        aviso_privacidad: false
     });
 
     const plantillaVisible = usuariosDB.filter(u => {
@@ -48,7 +49,7 @@ const DirectorioEmpleados = ({ usuariosDB, apiUrl, refrescarDatos, showAlert, sh
             pantalla_admin: false, pantalla_caja: true, pantalla_cocina: false, pantalla_repartidor: false,
             menu: false, inventario: false, catalogos: false, usuarios: false, configuracion: false, clientes: false, finanzas: false,
             corte_caja: true, cancelar_pedidos: false, compras_rapidas: false, promociones: false, mesas: false, reportar_mermas: false, 
-            proveedores: false, distribucion: false // 👈 NUEVO PERMISO AGREGADO
+            proveedores: false, distribucion: false, aviso_privacidad: false
         });
     };
 
@@ -60,7 +61,7 @@ const DirectorioEmpleados = ({ usuariosDB, apiUrl, refrescarDatos, showAlert, sh
             pantalla_admin: false, pantalla_caja: false, pantalla_cocina: false, pantalla_repartidor: false,
             menu: false, inventario: false, catalogos: false, usuarios: false, configuracion: false, clientes: false, finanzas: false,
             corte_caja: false, cancelar_pedidos: false, compras_rapidas: false, promociones: false, mesas: false, reportar_mermas: false, 
-            proveedores: false, distribucion: false // 👈 NUEVO PERMISO AGREGADO
+            proveedores: false, distribucion: false, aviso_privacidad: false
         };
 
         if (nuevoRol === 'tv') {
@@ -83,7 +84,7 @@ const DirectorioEmpleados = ({ usuariosDB, apiUrl, refrescarDatos, showAlert, sh
             perms.pantalla_admin = true; perms.pantalla_caja = true; perms.pantalla_cocina = true; perms.pantalla_repartidor = true;
             perms.menu = true; perms.inventario = true; perms.catalogos = true; perms.promociones = true; perms.mesas = true;
             perms.reportar_mermas = true; perms.proveedores = true; perms.distribucion = true; perms.huellas = true;
-            perms.asistencia = true; 
+            perms.asistencia = true; perms.aviso_privacidad = true;
         } else if (nuevoRol === 'gerente') {
             perms.pantalla_admin = false; perms.pantalla_caja = true; perms.pantalla_cocina = true; perms.pantalla_repartidor = false;
             perms.corte_caja = true; perms.cancelar_pedidos = true; perms.compras_rapidas = true; perms.reportar_mermas = true;
@@ -358,6 +359,9 @@ const DirectorioEmpleados = ({ usuariosDB, apiUrl, refrescarDatos, showAlert, sh
                             </label>
                             <label className="flex items-center gap-3 text-sm font-black text-orange-800 cursor-pointer">
                                 <input type="checkbox" checked={uPermisos.configuracion === true} onChange={e => setUPermisos({...uPermisos, configuracion: e.target.checked})} className="accent-orange-500 w-5 h-5" /> Acceso a Configuración
+                            </label>
+                            <label className="flex items-center gap-3 text-sm font-black text-orange-800 cursor-pointer pl-6">
+                                <input type="checkbox" checked={uPermisos.aviso_privacidad === true} onChange={e => setUPermisos({...uPermisos, aviso_privacidad: e.target.checked})} className="accent-orange-500 w-5 h-5" /> 🔏 Editar Aviso de Privacidad
                             </label>
                             <label className="flex items-center gap-3 text-sm font-black text-orange-800 cursor-pointer">
                                 <input type="checkbox" checked={uPermisos.huellas === true} onChange={e => setUPermisos({...uPermisos, huellas: e.target.checked})} className="accent-orange-500 w-5 h-5" /> Seguridad y Biometría

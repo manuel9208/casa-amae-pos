@@ -15,7 +15,8 @@ const GestorEntregasPrincipal = ({
   renderBotonAgregarExtra,
   renderBotonAgregarPlatillo,
   empleadosPOS,
-  apiUrl
+  apiUrl,
+  modoReparto = 'app'
 }) => { 
     const [modoTab, setModoTab] = useState('restaurante');
     const [configDist, setConfigDist] = useState({ activa: false, nombre: 'Distribución' });
@@ -255,6 +256,7 @@ const GestorEntregasPrincipal = ({
                                 renderBotonAgregarExtra={renderBotonAgregarExtra}
                                 renderBotonAgregarPlatillo={renderBotonAgregarPlatillo}
                                 empleadosPOS={empleadosPOS}
+                                modoReparto={modoReparto}
                             />
                         )
                     ))}

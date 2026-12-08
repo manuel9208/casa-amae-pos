@@ -47,6 +47,7 @@ export const useBuscadorClientes = (terminoBusqueda, apiUrl) => {
             cliente_telefono: c.telefono || '',
             direccion_entrega: c.direccion || '',
             puntos: c.puntos || 0,
+            avisoAceptado: c.aviso_privacidad_aceptado !== false,
             tipo: 'registrado'
           });
         });

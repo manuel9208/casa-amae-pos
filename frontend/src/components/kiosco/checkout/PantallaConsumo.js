@@ -2,20 +2,25 @@ import React from 'react';
 
 const PantallaConsumo = ({
   esPersonalInterno, mesaQR, setPantallaActual, procesarTipoConsumo,
-  modoKiosco = 'web'
+  modoKiosco = 'web',
+  modoReparto = 'app'
 }) => {
 
   const isTotem = modoKiosco === 'totem';
 
   const showLocal = esPersonalInterno || isTotem;
   const showLlevar = esPersonalInterno || isTotem;
-  const showDomicilio = esPersonalInterno || (!isTotem && modoKiosco === 'web');
+  const showDomicilio = modoReparto !== 'sin_domicilio' && (esPersonalInterno || (!isTotem && modoKiosco === 'web'));
   const showRecoger = esPersonalInterno || (!isTotem && modoKiosco === 'web');
 
   const totalBotones = [showLocal, showLlevar, showDomicilio, showRecoger].filter(Boolean).length;
-  const gridClass = totalBotones === 4 
-    ? 'grid-cols-1 md:grid-cols-4' 
-    : 'grid-cols-1 md:grid-cols-2 max-w-3xl mx-auto';
+  const gridClass = totalBotones >= 4
+    ? 'grid-cols-1 md:grid-cols-4'
+    : totalBotones === 3
+      ? 'grid-cols-1 md:grid-cols-3'
+      : totalBotones === 2
+        ? 'grid-cols-1 md:grid-cols-2 max-w-3xl mx-auto'
+        : 'grid-cols-1 max-w-md mx-auto';
 
   return (
     <div className="max-w-5xl mx-auto mt-10 text-center animate-in fade-in relative">

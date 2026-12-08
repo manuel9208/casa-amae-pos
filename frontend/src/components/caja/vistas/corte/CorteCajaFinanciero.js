@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import io from 'socket.io-client';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useSocketEmpresa } from '../../../../hooks/useSocketEmpresa';
 import CorteDesglosePrincipal from './CorteDesglosePrincipal';
 import CorteDesgloseReparto from './CorteDesgloseReparto';
 import CorteDesgloseDigital from './CorteDesgloseDigital';
@@ -70,55 +70,38 @@ const CorteCajaFinanciero = (props) => {
         }
     }, [fondoCaja, fondoManual]);
 
-    useEffect(() => {
-        const cargarDatos = async (esSilencioso = false) => {
-            if (!esSilencioso) setCargando(true);
-            try {
-                const resPed = await apiFetch(`${apiUrl}/pedidos/historial?periodo=dia&fecha=${fechaFiltro}&t=${Date.now()}`);
-                if(resPed.ok) {
-                    let data = await resPed.json();
-                    data = data.filter(p => {
-                        if (!p.fecha_creacion) return false;
-                        const { localDateStr } = getMazatlanDate(p.fecha_creacion);
-                        return localDateStr === fechaFiltro;
-                    });
-                    setPedidosGlobales(data);
-                }
+    const cargarDatos = useCallback(async (esSilencioso = false) => {
+        if (!esSilencioso) setCargando(true);
+        try {
+            const resPed = await apiFetch(`${apiUrl}/pedidos/historial?periodo=dia&fecha=${fechaFiltro}&t=${Date.now()}`);
+            if (resPed.ok) {
+                let data = await resPed.json();
+                data = data.filter(p => p.fecha_creacion && getMazatlanDate(p.fecha_creacion).localDateStr === fechaFiltro);
+                setPedidosGlobales(data);
+            }
+            const resB2B = await apiFetch(`${apiUrl}/distribucion/ventas?t=${Date.now()}`);
+            if (resB2B.ok) {
+                let dataB2B = await resB2B.json();
+                dataB2B = dataB2B.filter(p => p.fecha_creacion && getMazatlanDate(p.fecha_creacion).localDateStr === fechaFiltro);
+                setVentasB2BGlobales(dataB2B);
+            }
+            const resCorte = await apiFetch(`${apiUrl}/cortes/historial?fecha=${fechaFiltro}&completo=true&t=${Date.now()}`);
+            if (resCorte.ok) {
+                const dataC = await resCorte.json();
+                setDatosHistoricos(Array.isArray(dataC) ? dataC : [dataC]);
+            } else setDatosHistoricos([]);
+        } catch (e) { setDatosHistoricos([]); }
+        if (!esSilencioso) setCargando(false);
+    }, [apiUrl, fechaFiltro]);
 
-                const resB2B = await apiFetch(`${apiUrl}/distribucion/ventas?t=${Date.now()}`);
-                if(resB2B.ok) {
-                    let dataB2B = await resB2B.json();
-                    dataB2B = dataB2B.filter(p => {
-                        if (!p.fecha_creacion) return false;
-                        const { localDateStr } = getMazatlanDate(p.fecha_creacion);
-                        return localDateStr === fechaFiltro;
-                    });
-                    setVentasB2BGlobales(dataB2B);
-                }
+    useEffect(() => { if (fechaFiltro) cargarDatos(false); }, [cargarDatos, fechaFiltro]);
 
-                const resCorte = await apiFetch(`${apiUrl}/cortes/historial?fecha=${fechaFiltro}&completo=true&t=${Date.now()}`);
-                if(resCorte.ok) {
-                    const dataC = await resCorte.json();
-                    setDatosHistoricos(Array.isArray(dataC) ? dataC : [dataC]);
-                } else setDatosHistoricos([]);
-            } catch(e) { setDatosHistoricos([]); }
-            if (!esSilencioso) setCargando(false);
-        };
-        
-        if (fechaFiltro) {
-            cargarDatos(false);
-        }
-
-        if (esHoy) {
-            const baseUrl = process.env.REACT_APP_API_URL ? process.env.REACT_APP_API_URL.replace('/api', '') : 'http://localhost:4000';
-            const socket = io(baseUrl, { transports: ['websocket', 'polling'] });
-            socket.on('nuevo_pedido', () => cargarDatos(true));
-            socket.on('pedido_actualizado', () => cargarDatos(true));
-            socket.on('corte_actualizado', () => cargarDatos(true));
-            socket.on('catalogo_actualizado', () => cargarDatos(true)); 
-            return () => socket.disconnect();
-        }
-    }, [fechaFiltro, esHoy, apiUrl]);
+    useSocketEmpresa({
+        apiUrl,
+        eventos: ['nuevo_pedido', 'pedido_actualizado', 'pedido_eliminado', 'corte_actualizado', 'catalogo_actualizado'],
+        alRecibir: () => cargarDatos(true),
+        activo: esHoy
+    });
 
     useEffect(() => {
         const cortesCerrados = datosHistoricos.filter(c => isTurnoCerrado(c.turno_cerrado));
@@ -127,8 +110,14 @@ const CorteCajaFinanciero = (props) => {
             catch(e) { return []; }
         });
 
-        const pedidosDelTurnoActivo = pedidosGlobales.filter(p => !idsCobrados.includes(p.id));
-        const ventasB2BDelTurno = ventasB2BGlobales.filter(p => !idsCobrados.includes(`B2B_${p.id}`));
+        // 🔒 Un cajero solo ve y cierra lo que ÉL cobró. Admin/Gerente conservan la vista global.
+        const miId = String(usuarioActivo?.id ?? '');
+        const esMio = (p) => esAdminOGerente || String(p.cajero_id ?? '') === miId;
+        // Mayoreo: si la venta no trae cajero_id, se conserva el comportamiento anterior
+        const esMioB2B = (p) => esAdminOGerente || p.cajero_id === undefined || String(p.cajero_id ?? '') === miId;
+
+        const pedidosDelTurnoActivo = pedidosGlobales.filter(p => !idsCobrados.includes(p.id) && esMio(p));
+        const ventasB2BDelTurno = ventasB2BGlobales.filter(p => !idsCobrados.includes(`B2B_${p.id}`) && esMioB2B(p));
 
         let lEfe = 0, lTar = 0, lTra = 0, lPla = 0, lExt = 0, lEnv = 0;
         let dEfe = 0, dTar = 0, dTra = 0, dPla = 0, dExt = 0, dEnv = 0;
@@ -241,7 +230,7 @@ const CorteCajaFinanciero = (props) => {
             mVentas: mBruto, mEfectivo: mEfe, mTarjeta: mTar, mTransf: mTra, 
             pedidos_incluidos: arrayIncluidos
         });
-    }, [pedidosGlobales, ventasB2BGlobales, datosHistoricos]);
+    }, [pedidosGlobales, ventasB2BGlobales, datosHistoricos, usuarioActivo?.id, esAdminOGerente]);
 
     const guardarFondoManualBD = async (montoVal) => {
         if (!esHoy || !esAdminOGerente) return;

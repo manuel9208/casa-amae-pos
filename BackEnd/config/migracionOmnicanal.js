@@ -78,6 +78,24 @@ const PASOS = [
     nombre: 'índice omnichannel_chats (empresa, último mensaje)',
     sql: `CREATE INDEX IF NOT EXISTS idx_omni_chats_empresa_ultimo
           ON omnichannel_chats(empresa_id, ultimo_mensaje DESC);`
+  },
+  {
+    nombre: 'omnichannel_chats.linea',
+    sql: `ALTER TABLE omnichannel_chats ADD COLUMN IF NOT EXISTS linea INTEGER DEFAULT 1;`
+  },
+  {
+    nombre: 'omnichannel_chats.linea (rellenar nulos)',
+    sql: `UPDATE omnichannel_chats SET linea = 1 WHERE linea IS NULL;`
+  },
+  {
+    nombre: 'índice único omnichannel_chats (empresa, teléfono, línea)',
+    sql: `CREATE UNIQUE INDEX IF NOT EXISTS idx_omni_chats_empresa_tel_linea
+          ON omnichannel_chats (empresa_id, telefono_cliente, linea);`
+  },
+  {
+    nombre: 'quitar único viejo omnichannel_chats (empresa, teléfono)',
+    sql: `ALTER TABLE omnichannel_chats
+          DROP CONSTRAINT IF EXISTS omnichannel_chats_empresa_id_telefono_cliente_key;`
   }
 ];
 

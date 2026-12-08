@@ -4,6 +4,7 @@ import {
     ArrowLeft, XCircle, CheckCircle2, AlertTriangle, FileText, Package
 } from 'lucide-react';
 import { apiFetch } from '../../../utils/apiFetch';
+import { leerContactoPedido } from '../../../utils/pedidoContacto';
 
 const ModalPago = ({
     modalPago,
@@ -91,27 +92,9 @@ const ModalPago = ({
     // ----------------------------------------------------
     const valorPeso = configGlobal?.puntos_valor_peso || 1;
 
-    // Limpieza estricta del nombre
-    let nombreOrdenExtraido = modalPago?.cliente_nombre || 'Invitado';
-    if (nombreOrdenExtraido.toUpperCase().includes('A NOMBRE DE:')) {
-        nombreOrdenExtraido = nombreOrdenExtraido.replace(/(A NOMBRE DE:\s*)+/gi, '').trim();
-    } else if (nombreOrdenExtraido === 'Invitado' && modalPago?.direccion_entrega) {
-        const match = modalPago.direccion_entrega.match(/A NOMBRE DE:\s*([^|]+)/i);
-        if (match && match[1]) nombreOrdenExtraido = match[1].trim();
-    }
-    
-    if (nombreOrdenExtraido.includes('|')) {
-        nombreOrdenExtraido = nombreOrdenExtraido.split('|')[0].trim();
-    }
-
-    let rawPhone = modalPago?.cliente_telefono || '';
-    if (!rawPhone && modalPago?.direccion_entrega) {
-        const telMatch = modalPago.direccion_entrega.match(/(?:TEL|CONTACTO):\s*(\d+)/i);
-        if (telMatch && telMatch[1]) {
-            rawPhone = telMatch[1];
-        }
-    }
-    const cleanPhone = String(rawPhone).replace(/\D/g, '');
+    const contactoPedido = leerContactoPedido(modalPago);
+    const nombreOrdenExtraido = contactoPedido.nombre;
+    const cleanPhone = contactoPedido.telefono;
     const hasValidPhone = cleanPhone.length >= 10;
 
     // ----------------------------------------------------

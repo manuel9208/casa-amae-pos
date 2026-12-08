@@ -3,6 +3,8 @@ import { Smartphone, XCircle, Home, PackagePlus, MapPin, Phone, CreditCard, Rota
 import { useBuscadorClientes } from '../useBuscadorClientes';  
 import { apiFetch } from '../../../utils/apiFetch';
 import { normalizarPagosMixtos, montoDeMetodo } from '../../../utils/pagosMixtos';
+import { esPedidoPagado } from '../pedidoEstadoUtils';
+import { leerContactoPedido } from '../../../utils/pedidoContacto';
 
 const ModalEditarPedido = ({ modalEditarPedido, setModalEditarPedido, guardarEdicionPedido, onGoToKiosco, isSubmitting, configGlobal, apiUrl }) => {
   const [editNombre, setEditNombre] = useState('');
@@ -65,32 +67,14 @@ const ModalEditarPedido = ({ modalEditarPedido, setModalEditarPedido, guardarEdi
       setEditCostoEnvio(costoEnvioActual);
       setTotalBase(calculoBase);  
 
-      let dirPura = modalEditarPedido.direccion_entrega || '';
-      let telExtraido = modalEditarPedido.cliente_telefono || '';
-      let nomExtraido = modalEditarPedido.cliente_nombre || '';  
+      // Una sola lectura de contacto para todo el sistema (sirve para pedidos nuevos y viejos)
+      const contacto = leerContactoPedido(modalEditarPedido);
+      const telExtraido = contacto.telefono || '';
 
-      if (dirPura.includes('A NOMBRE DE:')) {
-        const matchNom = dirPura.match(/A NOMBRE DE:\s*([^|]+)/i);
-        if (matchNom && matchNom[1]) nomExtraido = matchNom[1].trim();
-      }
-      if (dirPura.includes('TEL:')) {
-        const matchTel = dirPura.match(/TEL:\s*(\d+)/i);
-        if (matchTel && matchTel[1]) telExtraido = matchTel[1].trim();
-      } else if (dirPura.includes('CONTACTO:')) {
-        const matchTel = dirPura.match(/CONTACTO:\s*(\d+)/i);
-        if (matchTel && matchTel[1]) telExtraido = matchTel[1].trim();
-      }  
+      setEditNombre(contacto.nombre && contacto.nombre !== 'Invitado' ? contacto.nombre : '');
+      setEditTelefono(telExtraido);
 
-      setEditNombre(nomExtraido && nomExtraido !== 'Invitado' ? nomExtraido : '');
-      setEditTelefono(telExtraido);  
-
-      dirPura = dirPura
-        .replace(/TEL:\s*\d*/gi, '')
-        .replace(/PEDIDO POR TELÉFONO - CONTACTO:\s*\d*/gi, '')
-        .replace(/A NOMBRE DE:\s*[^|]+\|?/gi, '')
-        .replace(/\[.*?\]/g, '')
-        .split('|').map(s => s.trim()).filter(s => s).join(', ')
-        .trim();  
+      let dirPura = contacto.direccion || '';
 
       if (dirPura.toLowerCase() === 'pendiente de dirección') dirPura = '';
       if (modalEditarPedido.tipo_consumo === 'Local' || modalEditarPedido.tipo_consumo === 'Para llevar') dirPura = '';  
@@ -151,21 +135,20 @@ const ModalEditarPedido = ({ modalEditarPedido, setModalEditarPedido, guardarEdi
   };  
 
   const estado = String(modalEditarPedido?.estado_preparacion || '').trim();
+  // Una sola regla para saber si está pagado (la misma que usa Caja)
+  const isPagado = esPedidoPagado(modalEditarPedido);
   const isCancelado = estado === 'Cancelado';
-  const isTerminado = ['Entregado', 'Liquidado', 'Finalizado'].includes(estado);
-  const isEnCocina = ['Preparando', 'Listo', 'En Camino'].includes(estado);
-  const isEnCola = ['Pendiente', 'Por Confirmar', 'Pagado'].includes(estado);  
+  // Solo se cierra por auditoría si YA se cobró. Una cuenta Por Cobrar sigue abierta aunque ya se haya entregado.
+  const isTerminado = isPagado && ['Entregado', 'Liquidado', 'Finalizado'].includes(estado);
 
-  const canEditCart = ['Pendiente', 'Pagado', 'Preparando'].includes(modalEditarPedido?.estado_preparacion);
-  const canEditConsumo = (isEnCola || isEnCocina || isTerminado) && !isTerminado && !isCancelado;
-  
-  const isPagado = !['Pendiente', 'Por Cobrar', 'Cancelado'].includes(modalEditarPedido?.metodo_pago) && estado !== 'Pendiente';  
-  
-  const canEditMetodo = !isCancelado && estado !== 'Pendiente';  
-  // 🛡️ FIX: si el pedido ya trae un método que no es de los elegibles a mano (ej. 'Por Cobrar', 'Puntos'),
-  // se muestra solo como opción actual para que no se sobrescriba a Efectivo al guardar.
+  // 'Aceptado' = en cola de cocina sin cobrar (así nace el pedido en el servidor)
+  const canEditCart = ['Pendiente', 'Aceptado', 'Pagado', 'Preparando'].includes(estado);
+  const canEditConsumo = !isCancelado && !isTerminado;
+  // Corregir el método solo aplica a órdenes YA cobradas; si no, se elige al Cobrar
+  const canEditMetodo = !isCancelado && isPagado;
   const METODOS_ELEGIBLES = ['Efectivo', 'Tarjeta', 'Transferencia', 'Mixto'];
   const metodoOriginal = modalEditarPedido?.metodo_pago;
+  // Ej. 'Puntos': se muestra como "actual" para no borrarlo al guardar. 'Por Cobrar' ya nunca llega aquí.
   const mostrarMetodoOriginal = !!metodoOriginal && !METODOS_ELEGIBLES.includes(metodoOriginal);
   const totalActualizado = totalBase + (editConsumo === 'Domicilio' ? Number(editCostoEnvio || 0) : 0);  
 
@@ -232,16 +215,15 @@ const ModalEditarPedido = ({ modalEditarPedido, setModalEditarPedido, guardarEdi
         payload.cliente_nombre = editNombre || 'Invitado';
         payload.cliente_telefono = editTelefono;
         payload.cliente_id = editClienteId; 
-        
-        let stringDireccion = finalDir;
-        if (editNombre) {
-          stringDireccion = stringDireccion ? `A NOMBRE DE: ${editNombre} | ${stringDireccion}` : `A NOMBRE DE: ${editNombre}`;
-        }
-        if (editTelefono) {
-          stringDireccion = stringDireccion ? `${stringDireccion} | TEL: ${editTelefono}` : `TEL: ${editTelefono}`;
-        }  
 
-        payload.direccion_entrega = stringDireccion.trim();
+        // La dirección viaja limpia: nombre y teléfono ya van en sus propios campos
+        payload.direccion_entrega = String(finalDir || '').trim();
+
+        // Pedidos viejos: el "[LLEVAR CAMBIO…]" vivía dentro de la dirección; se rescata para no perderlo
+        const contactoOriginal = leerContactoPedido(modalEditarPedido);
+        if (!modalEditarPedido.instruccion_pago && contactoOriginal.textoCobro) {
+          payload.instruccion_pago = contactoOriginal.textoCobro;
+        }
         payload.costo_envio = finalEnvio;
         payload.total = totalBase + finalEnvio;
       }  
@@ -266,7 +248,8 @@ const ModalEditarPedido = ({ modalEditarPedido, setModalEditarPedido, guardarEdi
       }
     }  
 
-    if (!isCancelado && canEditConsumo) {
+    // 💳 La diferencia solo se avisa en órdenes YA cobradas. En cuenta abierta solo sube el total.
+    if (!isCancelado && canEditConsumo && isPagado) {
       const totalOriginal = Number(modalEditarPedido.total || 0);
       const totalNuevo = payload.total;
       
@@ -286,19 +269,10 @@ const ModalEditarPedido = ({ modalEditarPedido, setModalEditarPedido, guardarEdi
     ejecutarGuardadoAvanzado(payload);
   };
   
-  // 👇 FIX: Función para reconstruir la dirección con el formato estándar del sistema
-  const obtenerDireccionReconstruida = () => {
-    let direccionFinal = editDireccion;
-    if (editConsumo === 'Domicilio' || editConsumo === 'Recoger en Local') {
-      const partes = [
-        editNombre ? `A NOMBRE DE: ${editNombre.trim()}` : '',
-        editDireccion ? editDireccion.trim() : '',
-        editTelefono ? `TEL: ${editTelefono.trim()}` : ''
-      ].filter(Boolean);
-      direccionFinal = partes.join(' | ');
-    }
-    return direccionFinal;
-  };
+  // Dirección limpia: nombre y teléfono ya viajan en cliente_nombre / cliente_telefono de la orden corregida
+  const obtenerDireccionReconstruida = () => (
+    editConsumo === 'Domicilio' || editConsumo === 'Recoger en Local' ? String(editDireccion || '').trim() : ''
+  );
 
   const manejarIrAKiosco = async () => {
     try {
@@ -379,7 +353,9 @@ const ModalEditarPedido = ({ modalEditarPedido, setModalEditarPedido, guardarEdi
                 <CheckCircle2 size={48} className="text-emerald-500 mx-auto mb-3" />
                 <h3 className="font-black text-emerald-800 text-xl mb-1">Orden Completada</h3>
                 <p className="text-sm font-bold text-emerald-600">
-                  Esta orden ya fue finalizada/entregada. Por motivos de auditoría, <strong>solo puedes corregir el método de cobro</strong>.
+                  {isPagado
+                    ? <>Esta orden ya fue finalizada/entregada. Por motivos de auditoría, <strong>solo puedes corregir el método de cobro</strong>.</>
+                    : <>Esta orden aún <strong>no se ha cobrado</strong>. Cóbrala desde <strong>Cuentas por Cobrar</strong>.</>}
                 </p>
               </div>
             )}  

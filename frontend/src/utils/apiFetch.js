@@ -17,7 +17,7 @@ const CLAVE_TOKEN = 'pos_token_sesion';
 const CLAVE_TOKEN_CLIENTE = 'pos_token_cliente';
 const CLAVE_TOKEN_CANJE = 'pos_token_canje'; // 🎁 prueba de NIP/huella para canjear puntos (solo viaja en POST /pedidos)
 // 🔐 El token del cliente solo viaja a las rutas que lo validan (chat IA, su propio registro/pedidos y recuperar NIP)
-const RUTAS_CON_TOKEN_CLIENTE = /\/kiosco-chat-ia\/|\/clientes\/\d+(\/pedidos)?(\?|$)|\/clientes\/recuperar-nip$|\/huellas\/(generar|verificar)-registro$/;
+const RUTAS_CON_TOKEN_CLIENTE = /\/kiosco-chat-ia\/|\/clientes\/\d+(\/pedidos|\/aviso-privacidad)?(\?|$)|\/clientes\/recuperar-nip$|\/huellas\/(generar|verificar)-registro$/;
 const RUTAS_QUE_EMITEN_TOKEN_CLIENTE = /\/(identificar|clientes\/registro|huellas\/verificar-login)$/;
 
 if (!EMPRESA_SLUG && process.env.NODE_ENV !== 'production') {
@@ -54,7 +54,7 @@ export const apiFetch = (url, options = {}) => {
           .then(d => { if (d && d.token_cliente) localStorage.setItem(CLAVE_TOKEN_CLIENTE, d.token_cliente); })
           .catch(() => {});
       }
-      if (res.ok && /\/(login|huellas\/verificar-login)$/.test(ruta)) {
+      if (res.ok && /\/(login|huellas\/verificar-login|auth\/desbloquear-pin)$/.test(ruta)) {
         res.clone().json()
           .then(d => { if (d && d.token) localStorage.setItem(CLAVE_TOKEN, d.token); })
           .catch(() => {});

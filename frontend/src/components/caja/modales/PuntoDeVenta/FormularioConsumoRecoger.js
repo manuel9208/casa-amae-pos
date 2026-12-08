@@ -6,7 +6,8 @@ const FormularioConsumoRecoger = ({
   setTelefonoOrdenRapida,
   notaOpcional,
   setNotaOpcional,
-  clienteAsignado
+  clienteAsignado,
+  sugerenciasTelefono = null
 }) => {
   return (
     <div className="w-full bg-slate-50 p-4 rounded-2xl border border-slate-200/60 shadow-inner animate-in fade-in duration-200 space-y-3">

@@ -444,18 +444,22 @@ exports.validarCupon = async (req, res) => {
   const empresaId = req.empresa_id; // 🆕 TENANT
   try {
     const result = await db.query(
-      'SELECT * FROM cupones WHERE codigo=$1 AND empresa_id=$2', // 🔒 FILTRO EMPRESA: evita que un código de otra empresa se canjee aquí
-      [String(req.body.codigo).toUpperCase().replace(/\s+/g, ''), empresaId]
+      `SELECT id, codigo, tipo, valor, activo, limite_usos, usos_actuales,
+              (fecha_vencimiento IS NULL
+               OR fecha_vencimiento::date >= (CURRENT_TIMESTAMP AT TIME ZONE 'America/Mazatlan')::date) AS vigente
+       FROM cupones WHERE codigo = $1 AND empresa_id = $2`, // 🔒 FILTRO EMPRESA
+      [String(req.body.codigo || '').toUpperCase().replace(/\s+/g, ''), empresaId]
     );
-    
-    if (result.rows.length === 0) return res.status(404).json({ error: 'Cupón no encontrado' });
-    
+
+    if (result.rows.length === 0) return res.status(404).json({ error: 'Cupón no encontrado.' });
+
     const cup = result.rows[0];
     if (!cup.activo) return res.status(400).json({ error: 'El cupón está inactivo.' });
-    if (cup.fecha_expiracion && new Date(cup.fecha_expiracion) < new Date()) return res.status(400).json({ error: 'El cupón ha expirado.' });
-    if (cup.limite_usos && cup.usos_actuales >= cup.limite_usos) return res.status(400).json({ error: 'Límite de usos alcanzado.' });
-    
-    res.json(cup);
+    if (!cup.vigente) return res.status(400).json({ error: 'El cupón ha expirado.' });
+    if (cup.limite_usos && Number(cup.usos_actuales) >= Number(cup.limite_usos)) return res.status(400).json({ error: 'Límite de usos alcanzado.' });
+
+    // Solo lo necesario para mostrar y calcular el descuento
+    res.json({ id: cup.id, codigo: cup.codigo, tipo: cup.tipo, valor: Number(cup.valor) });
   } catch (error) { 
     res.status(500).json({ error: 'Error al validar' }); 
   }

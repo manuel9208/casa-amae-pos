@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { MapPin, Phone, User, Clock, Trash2, Eye, AlertTriangle, Package, XCircle } from 'lucide-react';
 import TicketImpresionMayoreo from '../../modales/PuntoDeVenta/distribucion/TicketImpresionMayoreo'; // 👈 RUTA CORREGIDA EXACTA
 import { apiFetch } from '../../../../utils/apiFetch';
+import EtiquetasPedido from './EtiquetasPedido';
+import { infoEstado, esCancelable as pedidoEsCancelable } from '../../../../utils/pedidoEstados';
 
 const TarjetaComandaMayoreo = ({
     pedido,
@@ -63,30 +65,8 @@ const TarjetaComandaMayoreo = ({
     // =========================================================
     // LÓGICA DE COLORES DE ESTADO (Idéntica a la cafetería)
     // =========================================================
-    const obtenerEstilosPorEstado = (estado) => {
-        switch (estado) {
-            case 'Pendiente':
-            case 'Por Confirmar':
-                return 'bg-orange-50 border-orange-200 text-orange-900 shadow-orange-500/10 hover:border-orange-400';
-            case 'Pagado':
-                return 'bg-yellow-50 border-yellow-200 text-yellow-900 shadow-yellow-500/10 hover:border-yellow-400';
-            case 'Preparando':
-            case 'Listo':
-            case 'En Camino':
-                return 'bg-blue-50 border-blue-200 text-blue-900 shadow-blue-500/10 hover:border-blue-400';
-            case 'Entregado':
-            case 'Finalizado':
-            case 'Liquidado':
-                return 'bg-emerald-50 border-emerald-200 text-emerald-900 shadow-emerald-500/10 hover:border-emerald-400';
-            case 'Cancelado':
-                return 'bg-red-50 border-red-200 text-red-900 shadow-red-500/10 hover:border-red-400';
-            default:
-                return 'bg-slate-50 border-slate-200 text-slate-900 hover:border-slate-300';
-        }
-    };
-
-    const estilosTarjeta = obtenerEstilosPorEstado(pedido.estado_preparacion);
-    const esCancelable = !['Cancelado', 'Finalizado', 'Entregado', 'Liquidado'].includes(pedido.estado_preparacion);
+    const estado = infoEstado(pedido);
+    const esCancelable = pedidoEsCancelable(pedido);
 
     let totalArticulos = 0;
     try {
@@ -119,7 +99,7 @@ const TarjetaComandaMayoreo = ({
 
     return (
         <>
-            <div className={`p-5 md:p-6 rounded-3xl border shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 transition-all duration-200 animate-in fade-in relative overflow-hidden ${estilosTarjeta}`}>
+            <div className={`p-4 md:p-6 rounded-3xl bg-white text-slate-900 border-2 border-slate-200 border-l-[10px] ${estado.borde} shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors duration-200 relative overflow-hidden ${estado.clave === 'Cancelado' ? 'opacity-70' : ''}`}>
                 
                 {/* Etiqueta de Mayoreo sutil de fondo */}
                 <Package className="absolute -bottom-4 -right-4 w-32 h-32 opacity-[0.04] pointer-events-none" />
@@ -129,14 +109,7 @@ const TarjetaComandaMayoreo = ({
                     <div className="bg-slate-900 text-white font-black text-xl md:text-2xl px-4 py-2.5 rounded-2xl shadow-sm tracking-tight shrink-0">
                         #{pedido.numero_pedido}
                     </div>
-                    <div>
-                        <span className="text-[10px] font-black uppercase bg-white/60 border border-slate-300/30 px-2 py-0.5 rounded-md shadow-sm block w-fit mb-1">
-                            {pedido.estado_preparacion}
-                        </span>
-                        <span className="text-[9px] font-black uppercase bg-indigo-900/10 text-indigo-800 px-2 py-0.5 rounded-md shadow-sm flex items-center w-fit">
-                            B2B: {pedido.tipo_consumo}
-                        </span>
-                    </div>
+                    <EtiquetasPedido pedido={pedido} prefijoTipo="B2B: " />
                 </div>
 
                 {/* COLUMNA 2: CLIENTE Y LOGÍSTICA */}

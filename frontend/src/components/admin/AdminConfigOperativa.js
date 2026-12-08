@@ -1,7 +1,11 @@
-import React from 'react';
-import { Workflow, ChefHat, PackageCheck, Info, Loader2, MapPin, Users, Factory } from 'lucide-react';
+import React, { useState } from 'react';
+import { Workflow, ChefHat, PackageCheck, Info, Loader2, MapPin, Users, Factory, Bike, Smartphone, UserCheck, Truck, Ban } from 'lucide-react';
 import { useConfigOperativa } from '../../hooks/useConfigOperativa';
+import { MODOS_REPARTO } from '../../config/modosReparto';
 import GestionEstacionesCocina from './operacion/GestionEstacionesCocina';
+
+// 🛵 Ícono por modo (el texto vive en config/modosReparto.js)
+const ICONOS_MODO_REPARTO = { app: Smartphone, asistido: UserCheck, externo: Truck, sin_domicilio: Ban };
 
 // ==========================================
 // 🍳 VISTA AISLADA: FLUJO OPERATIVO (Cocina Sí/No + Mesa Obligatoria)
@@ -10,7 +14,8 @@ import GestionEstacionesCocina from './operacion/GestionEstacionesCocina';
 // ==========================================
 
 const AdminConfigOperativa = ({ apiUrl, showAlert }) => {
-  const { usaCocina, mesaObligatoria, criterioPresencia, cargandoConfigOperativa, actualizarUsaCocina, actualizarMesaObligatoria, actualizarCriterioPresencia } = useConfigOperativa(apiUrl);
+  const { usaCocina, mesaObligatoria, criterioPresencia, modoReparto, cargandoConfigOperativa, actualizarUsaCocina, actualizarMesaObligatoria, actualizarCriterioPresencia, actualizarModoReparto } = useConfigOperativa(apiUrl);
+  const [guardandoModo, setGuardandoModo] = useState(false); // 🛵 evita doble clic mientras guarda
 
   const handleToggle = async () => {
     const nuevoValor = !usaCocina;
@@ -52,6 +57,20 @@ const AdminConfigOperativa = ({ apiUrl, showAlert }) => {
             showAlert('¡Actualizado!', 'El criterio de presencia en Cocina se actualizó correctamente.', 'success');
         } else if (!ok && showAlert) {
             showAlert('Error', 'No se pudo actualizar el criterio. Verifica tu conexión.', 'error');
+        }
+    };
+
+    // 🛵 NUEVO: Modo de Reparto
+    const handleCambiarModoReparto = async (nuevoModo) => {
+        if (guardandoModo || nuevoModo === modoReparto) return;
+        setGuardandoModo(true);
+        const ok = await actualizarModoReparto(nuevoModo);
+        setGuardandoModo(false);
+        const elegido = MODOS_REPARTO.find(m => m.id === nuevoModo);
+        if (ok && showAlert) {
+            showAlert('¡Actualizado!', `Modo de reparto: ${elegido?.etiqueta || nuevoModo}.`, 'success');
+        } else if (!ok && showAlert) {
+            showAlert('Error', 'No se pudo actualizar el modo de reparto. Verifica tu conexión.', 'error');
         }
     };
 
@@ -172,6 +191,52 @@ const AdminConfigOperativa = ({ apiUrl, showAlert }) => {
                 {mesaObligatoria ? 'ON' : 'OFF'}
               </span>
             </button>
+        </div>
+      )}
+
+      {/* 🛵 NUEVA TARJETA: Modo de Reparto a Domicilio */}
+      {!cargandoConfigOperativa && (
+        <div className="border-2 border-slate-100 rounded-3xl p-6 md:p-8 space-y-4">
+          <div className="flex items-center gap-4">
+            <div className="p-4 rounded-2xl bg-pink-100 text-pink-600">
+              <Bike size={32} />
+            </div>
+            <div>
+              <p className="text-lg font-black text-slate-800">Modo de Reparto a Domicilio</p>
+              <p className="text-sm font-medium text-slate-500 max-w-md mt-1">
+                Define quién se encarga de llevar los pedidos a domicilio, o si tu negocio no hace envíos.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {MODOS_REPARTO.map(op => {
+              const Icono = ICONOS_MODO_REPARTO[op.id] || Bike;
+              const activo = modoReparto === op.id;
+              return (
+                <button
+                  key={op.id}
+                  type="button"
+                  onClick={() => handleCambiarModoReparto(op.id)}
+                  disabled={guardandoModo}
+                  aria-pressed={activo}
+                  className={`text-left p-4 rounded-2xl border-2 transition-all active:scale-[0.98] disabled:opacity-60 flex items-start gap-3 ${activo ? 'border-pink-500 bg-pink-50' : 'border-slate-100 bg-slate-50 hover:border-slate-200'}`}
+                >
+                  <div className={`p-2 rounded-xl shrink-0 ${activo ? 'bg-pink-500 text-white' : 'bg-white text-slate-400 border border-slate-200'}`}>
+                    <Icono size={18} />
+                  </div>
+                  <div>
+                    <p className={`font-black text-sm ${activo ? 'text-pink-700' : 'text-slate-700'}`}>{op.etiqueta}</p>
+                    <p className="text-xs font-medium text-slate-500 mt-1">{op.descripcion}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          {guardandoModo && (
+            <p className="text-xs font-bold text-slate-400 flex items-center gap-2">
+              <Loader2 size={14} className="animate-spin" /> Guardando...
+            </p>
+          )}
         </div>
       )}
 

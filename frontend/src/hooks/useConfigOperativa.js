@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { io } from 'socket.io-client';
 import { apiFetch } from '../utils/apiFetch';
+import { MODO_REPARTO_DEFECTO, normalizarModoReparto } from '../config/modosReparto';
 
 // ==========================================
 // 🍳 HOOK AISLADO: CONFIGURACIÓN OPERATIVA (Flujo Cocina Sí/No)
@@ -16,6 +17,7 @@ export const useConfigOperativa = (apiUrlProp) => {
   const [usaCocina, setUsaCocina] = useState(true);
   const [mesaObligatoria, setMesaObligatoria] = useState(false); // 🪑 NUEVA BANDERA
   const [criterioPresencia, setCriterioPresencia] = useState('asistencia'); // 🧑‍🍳 NUEVO
+  const [modoReparto, setModoReparto] = useState(MODO_REPARTO_DEFECTO); // 🛵 'app' | 'asistido' | 'externo' | 'sin_domicilio'
   const [cargandoConfigOperativa, setCargandoConfigOperativa] = useState(true);
 
   const cargarConfigOperativa = useCallback(async () => {
@@ -28,6 +30,7 @@ export const useConfigOperativa = (apiUrlProp) => {
             const valorMesa = data?.mesa_obligatoria === true || data?.mesa_obligatoria === 'true';
             setMesaObligatoria(valorMesa);
             setCriterioPresencia(data?.criterio_presencia_cocina || 'asistencia'); // 🧑‍🍳 NUEVO
+            setModoReparto(normalizarModoReparto(data?.modo_reparto)); // 🛵
         }
     } catch (error) {
       console.error("Error al cargar configuración operativa:", error);
@@ -97,11 +100,34 @@ export const useConfigOperativa = (apiUrlProp) => {
     }
     };
 
+    // 🛵 Modo de reparto
+    const actualizarModoReparto = async (nuevoValor) => {
+    try {
+        const res = await apiFetch(`${apiUrl}/configuracion-operativa`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modo_reparto: nuevoValor })
+        });
+        if (res.ok) {
+        const data = await res.json();
+        setModoReparto(normalizarModoReparto(data?.modo_reparto));
+        return true;
+        }
+        return false;
+    } catch (error) {
+        console.error("Error al actualizar modo de reparto:", error);
+        return false;
+    }
+    };
+
     useEffect(() => {
     cargarConfigOperativa();
 
     const baseUrl = apiUrl ? apiUrl.replace('/api', '') : 'http://localhost:4000';
-    const socket = io(baseUrl, { transports: ['websocket', 'polling'] });
+    const socket = io(baseUrl, {
+      transports: ['websocket', 'polling'],
+      auth: { empresa_slug: process.env.REACT_APP_EMPRESA_SLUG } // 🔒 entra a la sala de su empresa
+    });
 
     // Evento propio, sin colisión con 'config_actualizada' ni 'configuracion_actualizada'.
     socket.on('configuracion_operativa_actualizada', () => cargarConfigOperativa());
@@ -115,6 +141,8 @@ export const useConfigOperativa = (apiUrlProp) => {
     usaCocina,
     mesaObligatoria,
     criterioPresencia,
+    modoReparto,
+    actualizarModoReparto,
     cargandoConfigOperativa,
     actualizarUsaCocina,
     actualizarMesaObligatoria,

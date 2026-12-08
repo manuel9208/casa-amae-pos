@@ -94,7 +94,7 @@ const enviarTextoPorProveedor = async (config, telefonoDestino, texto) => {
     }
     if (config.proveedor === 'baileys') {
         // carga perezosa: evita dependencia circular (manager -> router -> helpers)
-        return require('./whatsappBaileysManager').enviarTexto(config.empresa_id, telefonoDestino, texto);
+        return require('./whatsappBaileysManager').enviarTexto(config.empresa_id, telefonoDestino, texto, config.linea); // config.linea solo viene en chats; sin él = primera línea conectada
     }
     return false;
 };

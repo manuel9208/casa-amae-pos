@@ -172,7 +172,7 @@ exports.obtenerReporteVentas = async (req, res) => {
     pedidosRes.rows.forEach(p => {
       t_envio += parseMoney(p.costo_envio);
       if (p.metodo_pago === 'Efectivo') t_efectivo += parseMoney(p.total);
-      if (p.metodo_pago === 'Tarjeta') t_tarjeta += parseMoney(p.total);
+      if (['Tarjeta', 'Tarjeta de Débito', 'Tarjeta de Crédito'].includes(p.metodo_pago)) t_tarjeta += parseMoney(p.total);
       if (p.metodo_pago === 'Transferencia') t_transf += parseMoney(p.total);
       
       // 👇 FIX MÁSTER: Escudo protector contra pagos mixtos corruptos en el backend
@@ -184,7 +184,7 @@ exports.obtenerReporteVentas = async (req, res) => {
             if (Array.isArray(pm)) {
                 pm.forEach(x => {
                     if(x.metodo === 'Efectivo') t_efectivo += parseMoney(x.monto);
-                    if(x.metodo === 'Tarjeta') t_tarjeta += parseMoney(x.monto);
+                    if(['Tarjeta', 'Tarjeta de Débito', 'Tarjeta de Crédito'].includes(x.metodo)) t_tarjeta += parseMoney(x.monto);
                     if(x.metodo === 'Transferencia') t_transf += parseMoney(x.monto);
                 });
             }

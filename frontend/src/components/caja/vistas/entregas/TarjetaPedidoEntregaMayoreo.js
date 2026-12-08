@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { MapPin, Phone, User, Bike, CheckCircle2, DollarSign, XCircle, Package, AlertTriangle, Banknote, PackageCheck } from 'lucide-react';
 import { apiFetch } from '../../../../utils/apiFetch';
+import { leerContactoPedido } from '../../../../utils/pedidoContacto';
 
 const TarjetaPedidoEntregaMayoreo = ({
     pedido,
@@ -22,39 +23,12 @@ const TarjetaPedidoEntregaMayoreo = ({
     const faltaPagar = ['Pendiente', 'Por Cobrar'].includes(pedido.metodo_pago);
     const esDomicilio = pedido.tipo_consumo === 'Domicilio';
     
-    // Extracción de Teléfono
-    const getTelefonoExtraido = () => {
-        let tel = pedido.cliente_telefono || '';
-        if (!tel && pedido.direccion_entrega) {
-            const matchTel = pedido.direccion_entrega.match(/(?:TEL:|TELÉFONO:|CONTACTO:)\s*([0-9\s-]+)/i);
-            if (matchTel && matchTel[1]) tel = matchTel[1].trim();
-        }
-        return tel;
-    };
-    const telefono = getTelefonoExtraido();
-
-    // Extracción de Instrucciones de Cobro y Cliente
-    const instruccionCobro = pedido.direccion_entrega ? (pedido.direccion_entrega.match(/\[(.*?)\]/) ? pedido.direccion_entrega.match(/\[(.*?)\]/)[1] : null) : null;
-    let direccionLimpia = pedido.direccion_entrega || '';
-    let clienteExtraido = pedido.cliente_nombre || 'Invitado B2B';
-
-    if (direccionLimpia.includes('A NOMBRE DE:')) {
-        const match = direccionLimpia.match(/A NOMBRE DE:\s*([^|]+)/i);
-        if (match && match[1]) {
-            clienteExtraido = match[1].trim();
-        }
-    }
-
-    direccionLimpia = direccionLimpia
-        .replace(/\[.*?\]/g, '')
-        .replace(/A NOMBRE DE:\s*([^|]+)/gi, '')
-        .replace(/TEL:\s*\d*/gi, '')
-        .replace(/PEDIDO POR TELÉFONO - CONTACTO:\s*\d*/gi, '')
-        .split('|')
-        .map(parte => parte.trim())
-        .filter(parte => parte.length > 0)
-        .join(', ')
-        .trim();
+    // Contacto estandarizado (mismo helper que Caja y Repartidor)
+    const contacto = leerContactoPedido(pedido);
+    const telefono = contacto.telefono || '';
+    const instruccionCobro = contacto.textoCobro;
+    const direccionLimpia = contacto.direccion || '';
+    const clienteExtraido = contacto.nombre === 'Invitado' ? 'Invitado B2B' : contacto.nombre;
 
     // ==============================================================
     // 🔄 ENRUTADOR DE ESTADOS (B2B DIRECTO)

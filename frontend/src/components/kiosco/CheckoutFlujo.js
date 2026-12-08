@@ -16,7 +16,8 @@ const CheckoutFlujo = ({
   metodoPagoFinal, mesaQR, isOffline,
   promocionVigente, setPromocionVigente,
   bloqueoPuntosActivo,
-  modoKiosco 
+  modoKiosco,
+  modoReparto = 'app'
 }) => {  
   const [telefonoRecoger, setTelefonoRecoger] = useState('');
   const [pasoTelefono, setPasoTelefono] = useState(false);
@@ -83,6 +84,7 @@ const CheckoutFlujo = ({
   };  
   
   const procesarTipoConsumo = (tipo) => {
+    if (tipo === 'Domicilio' && modoReparto === 'sin_domicilio') return;
     setTipoConsumo(tipo);  
     
     const agil = esPersonalInterno || isTerminalFisica;
@@ -166,7 +168,7 @@ const CheckoutFlujo = ({
     setPantallaActual('pago');
   };  
   
-  const guardarPedidoEnBD = async (metodoSeleccionado, direccionFinalConAviso = direccionEntrega, tipoBypass = null, mesaBypass = null, nuevoClienteIdBypass = null) => {
+  const guardarPedidoEnBD = async (metodoSeleccionado, direccionFinalConAviso = direccionEntrega, tipoBypass = null, mesaBypass = null, nuevoClienteIdBypass = null, pagaCon = null) => {
     setErrorTransaccion('');
     setMetodoPagoFinal(metodoSeleccionado);
     
@@ -180,17 +182,9 @@ const CheckoutFlujo = ({
     else if (modoKiosco === 'drive-thru') origenCalculado = 'Drive-Thru';
     else if (modoKiosco === 'mesa' || mesaQR) origenCalculado = 'QR Mesa';
     
-    let notaDireccion = direccionFinalConAviso || '';
-    const tel = clienteActivo ? clienteActivo.telefono : telefonoRecoger;  
-    
-    if (tipoReal === 'Recoger') notaDireccion = `A NOMBRE DE: ${nombreOrden || 'SIN NOMBRE'} | TEL: ${tel || ''}`;
-    else if (tipoReal === 'Domicilio' && tel) notaDireccion = `${direccionFinalConAviso} | A NOMBRE DE: ${nombreOrden || 'SIN NOMBRE'} | TEL: ${tel}`;
-    else if (tipoReal === 'Local' || tipoReal === 'Para llevar') {
-      if (nombreOrden) notaDireccion = `A NOMBRE DE: ${nombreOrden}`;
-      if (tipoReal === 'Para llevar' && tel) notaDireccion += ` | TEL: ${tel}`;
-    } else if (tel) {
-      notaDireccion = notaDireccion ? `${notaDireccion} | TEL: ${tel}` : `TEL: ${tel}`;
-    }
+    // Solo la dirección: nombre, teléfono y forma de pago viajan en sus propios campos
+    const notaDireccion = tipoReal === 'Domicilio' ? String(direccionFinalConAviso || '').trim() : '';
+    const tel = clienteActivo ? clienteActivo.telefono : telefonoRecoger;
 
     const carritoExpandido = [];
     carrito.forEach(item => {
@@ -217,12 +211,15 @@ const CheckoutFlujo = ({
         if (origenCalculado !== 'Caja') {
             if (metodoSeleccionado === 'Transferencia') {
                 metodoRealBD = 'Pendiente'; // Obliga a la Caja a validarlo en Cuentas por Cobrar
-                notaDireccion = `[PAGARÁ CON: TRANSFERENCIA] ${notaDireccion}`; // Aviso visual para el Cajero
             } else if (metodoSeleccionado === 'Efectivo' && tipoReal === 'Local') {
                 metodoRealBD = 'Pendiente';
-                notaDireccion = `[PAGARÁ CON: EFECTIVO] ${notaDireccion}`;
             }
         }
+
+    // Cómo dijo el cliente que pagará (solo si la orden aún no está cobrada)
+    const instruccionPago = ['Pendiente', 'Por Cobrar'].includes(metodoRealBD) && ['Efectivo', 'Tarjeta', 'Transferencia'].includes(metodoSeleccionado)
+      ? { metodo: metodoSeleccionado, paga_con: metodoSeleccionado === 'Efectivo' ? pagaCon : null }
+      : null;
 
     const paquete = {
       cliente_id: idClienteAGuardar,
@@ -235,7 +232,11 @@ const CheckoutFlujo = ({
       descuento_puntos: descuentoPuntos,
       cupon_codigo: cuponActivo && descuentoCuponDinero > 0 ? cuponActivo.codigo : null,
       estado_preparacion: estadoInicial,
-      mesa: mesaFinal
+      mesa: mesaFinal,
+      // Si no hay dato no se envía: al editar no borra lo que ya estaba guardado
+      cliente_nombre: (nombreOrden || '').trim() || undefined,
+      cliente_telefono: tel || undefined,
+      instruccion_pago: instruccionPago || undefined
     };  
     
     if (isOffline) {
@@ -298,12 +299,9 @@ const CheckoutFlujo = ({
 const seleccionarPago = async (metodo, montoEfectivo = null, tipoBypass = null, mesaBypass = null, nuevoClienteIdBypass = null) => {
     if (isSubmitting) return;
     setIsSubmitting(true);
-    let dirModificada = direccionEntrega;
+    const dirModificada = direccionEntrega;
     const tipoReal = tipoBypass || tipoConsumo;
-
-    if (metodo === 'Efectivo' && tipoReal === 'Domicilio' && montoEfectivo) {
-        dirModificada = `${direccionEntrega} | (Llevar cambio para: ${montoEfectivo})`;
-    }
+    const pagaCon = (metodo === 'Efectivo' && tipoReal === 'Domicilio' && montoEfectivo) ? Number(montoEfectivo) : null;
 
     // 👇 FIX RAÍZ ANTI-FANTASMA: Para Transferencia SIN pedido existente, NO tocamos la BD todavía.
     // Solo guardamos los datos en memoria y avanzamos a la pantalla de instrucciones bancarias.
@@ -319,7 +317,7 @@ const seleccionarPago = async (metodo, montoEfectivo = null, tipoBypass = null, 
         return true;
     }
 
-    const ok = await guardarPedidoEnBD(metodo, dirModificada, tipoReal, mesaBypass, nuevoClienteIdBypass);
+    const ok = await guardarPedidoEnBD(metodo, dirModificada, tipoReal, mesaBypass, nuevoClienteIdBypass, pagaCon);
 
     if (ok) {
         setPasoTelefono(false);
@@ -452,7 +450,8 @@ const seleccionarPago = async (metodo, montoEfectivo = null, tipoBypass = null, 
         promocionVigente={promocionVigente} setPromocionVigente={setPromocionVigente}
         agregarUpsellAlCarrito={agregarUpsellAlCarrito} setPantallaActual={setPantallaActual}
         procesarTipoConsumo={procesarTipoConsumo} apiUrl={apiUrl}
-        modoKiosco={modoKiosco} 
+        modoKiosco={modoKiosco}
+        modoReparto={modoReparto}
       />
     );
   }  

@@ -14,9 +14,28 @@ import GestorCorreos from './configuracion/GestorCorreos';
 import AnimacionesKiosco from './configuracion/AnimacionesKiosco';
 import AsistenteKioscoConfig from './configuracion/AsistenteKioscoConfig';
 import GestorDatosEmpresa from './configuracion/GestorDatosEmpresa';
+import GestorAvisoPrivacidad from './configuracion/GestorAvisoPrivacidad';
 import { apiFetch } from '../../utils/apiFetch';
 
-const AdminConfiguracion = ({ configGlobal, setConfigGlobal, baseUrl, apiUrl, refrescarDatos, showAlert, showConfirm }) => {
+// 🗂️ Una pestaña por módulo. enFormulario = se guarda con el botón "Guardar Configuración".
+const PESTANAS = [
+  { id: 'marca', etiqueta: 'Marca y diseño', icono: '🎨', enFormulario: true },
+  { id: 'seguridad', etiqueta: 'Seguridad', icono: '🔐', enFormulario: true },
+  { id: 'ventas', etiqueta: 'Políticas de venta', icono: '🧾', enFormulario: true },
+  { id: 'comedor', etiqueta: 'Comedor del personal', icono: '🍽️', enFormulario: true },
+  { id: 'pagos', etiqueta: 'Pagos y contacto', icono: '💳', enFormulario: true },
+  { id: 'correos', etiqueta: 'Correos', icono: '✉️', enFormulario: true },
+  { id: 'tv', etiqueta: 'Pantalla TV', icono: '📺', enFormulario: true },
+  { id: 'ticket', etiqueta: 'Ticket', icono: '🖨️', enFormulario: true },
+  { id: 'envios', etiqueta: 'Envíos y mapas', icono: '🛵', enFormulario: true },
+  { id: 'whatsapp', etiqueta: 'WhatsApp', icono: '💬', enFormulario: true },
+  { id: 'animaciones', etiqueta: 'Animaciones Kiosco', icono: '🎬' },
+  { id: 'asistente', etiqueta: 'Asistente IA', icono: '🤖' },
+  { id: 'empresa', etiqueta: 'Datos de la empresa', icono: '🏢' },
+  { id: 'aviso', etiqueta: 'Aviso de privacidad', icono: '🔏' }
+];
+
+const AdminConfiguracion = ({ configGlobal, setConfigGlobal, baseUrl, apiUrl, refrescarDatos, showAlert, showConfirm, puedeEditarAviso = false }) => {
   const [logoBlob, setLogoBlob] = useState(null);
   const [tvBlob1, setTvBlob1] = useState(null);
   const [tvBlob2, setTvBlob2] = useState(null);
@@ -24,6 +43,9 @@ const AdminConfiguracion = ({ configGlobal, setConfigGlobal, baseUrl, apiUrl, re
   const [tvVideoBlob, setTvVideoBlob] = useState(null);
   const [tarifasEnvio, setTarifasEnvio] = useState([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pestana, setPestana] = useState('marca');
+  const esFormulario = PESTANAS.find(p => p.id === pestana)?.enFormulario === true;
+  const ver = (id) => (pestana === id ? 'space-y-8' : 'hidden');
 
   useEffect(() => {
     if (configGlobal.tarifas_envio) {
@@ -181,40 +203,58 @@ const AdminConfiguracion = ({ configGlobal, setConfigGlobal, baseUrl, apiUrl, re
   };
 
   return (
-    <div className="max-w-[1200px] mx-auto space-y-8 pb-12 animate-in fade-in px-4">
-      <h2 className="text-3xl font-black mb-6 text-slate-800">Configuración del Restaurante</h2>
-      <form onSubmit={guardarConfiguracion} className="bg-white p-4 md:p-8 rounded-[40px] shadow-sm border border-slate-200 space-y-8">
-        <MarcaIdentidad configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} logoBlob={logoBlob} setLogoBlob={setLogoBlob} isSubmitting={isSubmitting} getImageUrl={getImageUrl} />
-        <GestorSeguridad configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} />
-        <GestorPoliticasVenta configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} />
-        <GestorComedorPersonal configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} apiUrl={apiUrl} />
-        <PagosContacto configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} />
-        <GestorCorreos configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} />
-        <BrandingGlobal configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} />
-        <PublicidadTV configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} tvBlob1={tvBlob1} setTvBlob1={setTvBlob1} tvBlob2={tvBlob2} setTvBlob2={setTvBlob2} tvBlob3={tvBlob3} setTvBlob3={setTvBlob3} tvVideoBlob={tvVideoBlob} setTvVideoBlob={setTvVideoBlob} isSubmitting={isSubmitting} getImageUrl={getImageUrl} showAlert={showAlert} />
-        <TicketImpresion configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} apiUrl={apiUrl} />
-        <CostosEnvio configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} tarifasEnvio={tarifasEnvio} setTarifasEnvio={setTarifasEnvio} isSubmitting={isSubmitting} />
-        <NotificacionesWA configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} apiUrl={apiUrl} />
-        <GestorLogisticaMapas configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} />
+    <div className="w-full max-w-screen-2xl mx-auto space-y-6 pb-12 animate-in fade-in px-4">
+      <h2 className="text-2xl md:text-3xl font-black text-slate-800 tracking-tight">Configuración</h2>
+
+      {/* 🗂️ Barra de módulos: deslizable en celular, en varias líneas en escritorio */}
+      <nav className="sticky top-0 z-20 -mx-4 px-4 py-3 bg-slate-50/90 backdrop-blur-md border-b border-slate-200/60">
+        <div className="flex gap-2 overflow-x-auto md:flex-wrap pb-1">
+          {PESTANAS.map(p => (
+            <button key={p.id} type="button" onClick={() => setPestana(p.id)}
+              className={`shrink-0 px-4 py-2.5 rounded-2xl text-sm font-black whitespace-nowrap transition active:scale-95 ${pestana === p.id ? 'bg-slate-900 text-white shadow-lg' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'}`}>
+              <span className="mr-1">{p.icono}</span>{p.etiqueta}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {/* Formulario general: siempre montado, solo se muestra la sección activa */}
+      <form onSubmit={guardarConfiguracion} className={esFormulario ? 'bg-white p-4 md:p-8 rounded-[32px] shadow-sm border border-slate-200 space-y-8' : 'hidden'}>
+        <div className={ver('marca')}>
+          <MarcaIdentidad configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} logoBlob={logoBlob} setLogoBlob={setLogoBlob} isSubmitting={isSubmitting} getImageUrl={getImageUrl} />
+          <BrandingGlobal configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} />
+        </div>
+        <div className={ver('seguridad')}><GestorSeguridad configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} /></div>
+        <div className={ver('ventas')}><GestorPoliticasVenta configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} /></div>
+        <div className={ver('comedor')}><GestorComedorPersonal configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} apiUrl={apiUrl} /></div>
+        <div className={ver('pagos')}><PagosContacto configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} /></div>
+        <div className={ver('correos')}><GestorCorreos configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} /></div>
+        <div className={ver('tv')}>
+          <PublicidadTV configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} tvBlob1={tvBlob1} setTvBlob1={setTvBlob1} tvBlob2={tvBlob2} setTvBlob2={setTvBlob2} tvBlob3={tvBlob3} setTvBlob3={setTvBlob3} tvVideoBlob={tvVideoBlob} setTvVideoBlob={setTvVideoBlob} isSubmitting={isSubmitting} getImageUrl={getImageUrl} showAlert={showAlert} />
+        </div>
+        <div className={ver('ticket')}><TicketImpresion configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} apiUrl={apiUrl} /></div>
+        <div className={ver('envios')}>
+          <CostosEnvio configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} tarifasEnvio={tarifasEnvio} setTarifasEnvio={setTarifasEnvio} isSubmitting={isSubmitting} />
+          <GestorLogisticaMapas configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} />
+        </div>
+        <div className={ver('whatsapp')}><NotificacionesWA configGlobal={configGlobal} setConfigGlobal={setConfigGlobal} isSubmitting={isSubmitting} apiUrl={apiUrl} /></div>
 
         <div className="flex flex-col md:flex-row items-center justify-between pt-6 border-t border-slate-100 gap-4">
           <button disabled={isSubmitting} type="button" onClick={restablecerBranding} className="w-full md:w-auto px-6 py-4 rounded-2xl font-bold text-slate-500 hover:bg-slate-100 border border-slate-200 transition disabled:opacity-50">↺ Restablecer Diseño</button>
-          <button disabled={isSubmitting} type="submit" className="w-full md:w-auto bg-blue-600 hover:bg-blue-700 text-white px-8 py-4 rounded-2xl font-black text-lg shadow-lg shadow-blue-500/30 transition disabled:opacity-50 active:scale-95 flex justify-center items-center gap-2">
-            {isSubmitting ? 'Guardando...' : 'Guardar Configuración'}
-          </button>
+          <div className="w-full md:w-auto flex flex-col items-center md:items-end gap-1">
+            <button disabled={isSubmitting} type="submit" className="w-full md:w-auto bg-blue-600 hover:bg-blue-700 text-white px-8 py-4 rounded-2xl font-black text-lg shadow-lg shadow-blue-500/30 transition disabled:opacity-50 active:scale-95 flex justify-center items-center gap-2">
+              {isSubmitting ? 'Guardando...' : 'Guardar Configuración'}
+            </button>
+            <p className="text-[11px] font-bold text-slate-400">Guarda los cambios de todas las pestañas del formulario.</p>
+          </div>
         </div>
       </form>
 
-      {/* 🎬 Nueva sección independiente: no forma parte del formulario de arriba,
-          tiene su propio guardado automático por selección/subida. */}
-      <AnimacionesKiosco apiUrl={apiUrl} showAlert={showAlert} showConfirm={showConfirm} />
-
-      {/* 🤖 Personaje Asistente IA del Kiosco: módulo hermano e independiente,
-          mismo patrón de guardado automático propio. */}
-      <AsistenteKioscoConfig apiUrl={apiUrl} showAlert={showAlert} showConfirm={showConfirm} />
-
-      {/* 🏢 Datos de la Empresa: sección independiente (guarda por registro, fuera del <form> de arriba) */}
-      <GestorDatosEmpresa apiUrl={apiUrl} showAlert={showAlert} showConfirm={showConfirm} />
+      {/* Módulos independientes: guardan por su cuenta y se cargan solo al abrirlos */}
+      {pestana === 'animaciones' && <AnimacionesKiosco apiUrl={apiUrl} showAlert={showAlert} showConfirm={showConfirm} />}
+      {pestana === 'asistente' && <AsistenteKioscoConfig apiUrl={apiUrl} showAlert={showAlert} showConfirm={showConfirm} />}
+      {pestana === 'empresa' && <GestorDatosEmpresa apiUrl={apiUrl} showAlert={showAlert} showConfirm={showConfirm} />}
+      {puedeEditarAviso && ( pestana === 'aviso' && <GestorAvisoPrivacidad apiUrl={apiUrl} showAlert={showAlert} showConfirm={showConfirm} /> )}
     </div>
   );
 };

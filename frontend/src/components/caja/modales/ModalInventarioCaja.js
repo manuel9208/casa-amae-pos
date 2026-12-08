@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { X, Search, Save, Send, ClipboardList, CheckCircle2 } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { X, Search, Save, Send, ClipboardList, CheckCircle2, PackagePlus } from 'lucide-react';
 import { apiFetch } from '../../../utils/apiFetch';
+import RegistrarInsumoCaja from './RegistrarInsumoCaja';
 
 const ModalInventarioCaja = ({ apiUrl, insumosDB, auditoriaActiva, cerrarModal, showAlert }) => {
   const [busqueda, setBusqueda] = useState('');
@@ -8,6 +9,19 @@ const ModalInventarioCaja = ({ apiUrl, insumosDB, auditoriaActiva, cerrarModal, 
   // 👇 NUEVO ESTADO: Memoriza qué unidad (GR/KL/ML/LT) eligió el cajero para cada producto
   const [unidadesLocales, setUnidadesLocales] = useState({}); 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [insumosNuevos, setInsumosNuevos] = useState([]); // registrados en este conteo
+  const [mostrarRegistro, setMostrarRegistro] = useState(false);
+
+  const listaInsumos = useMemo(() => {
+    const base = insumosDB || [];
+    return [...base, ...insumosNuevos.filter(n => !base.some(i => i.id === n.id))];
+  }, [insumosDB, insumosNuevos]);
+
+  const alRegistrarInsumo = (insumo) => {
+    setInsumosNuevos(prev => [...prev, insumo]);
+    setMostrarRegistro(false);
+    setBusqueda(insumo.nombre); // queda a la vista para capturar lo contado
+  };
 
   // Carga el progreso existente si el cajero le había dado "Guardar y Continuar"
   useEffect(() => {
@@ -83,9 +97,9 @@ const ModalInventarioCaja = ({ apiUrl, insumosDB, auditoriaActiva, cerrarModal, 
     }
   };
 
-  const insumosFiltrados = (insumosDB || []).filter(ins => ins.nombre.toLowerCase().includes(busqueda.toLowerCase()));
+  const insumosFiltrados = listaInsumos.filter(ins => ins.nombre.toLowerCase().includes(busqueda.toLowerCase()));
   const avanceCount = Object.keys(datosLocales).length;
-  const totalCount = (insumosDB || []).length;
+  const totalCount = listaInsumos.length;
 
   return (
     <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-[200] p-4 animate-in fade-in">
@@ -108,6 +122,17 @@ const ModalInventarioCaja = ({ apiUrl, insumosDB, auditoriaActiva, cerrarModal, 
             className="w-full pl-12 pr-4 py-4 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100 font-bold text-lg text-slate-700 transition" 
           />
         </div>
+
+        {busqueda.trim() && insumosFiltrados.length === 0 && (
+          <p className="text-center text-slate-400 font-bold text-sm -mt-3 mb-3">No encontramos "{busqueda}".</p>
+        )}
+        <button
+          type="button"
+          onClick={() => setMostrarRegistro(true)}
+          className="w-full -mt-2 mb-4 py-3 border-2 border-dashed border-emerald-300 bg-emerald-50 text-emerald-700 font-black rounded-2xl flex items-center justify-center gap-2 hover:bg-emerald-100 transition active:scale-95"
+        >
+          <PackagePlus size={18} /> ¿No está en la lista? Regístralo
+        </button>
 
         <div className="flex-1 overflow-y-auto space-y-3 pr-2 mb-6">
           {insumosFiltrados.map(ins => {
@@ -157,6 +182,15 @@ const ModalInventarioCaja = ({ apiUrl, insumosDB, auditoriaActiva, cerrarModal, 
           </button>
         </div>
       </div>
+
+      {mostrarRegistro && (
+        <RegistrarInsumoCaja
+          apiUrl={apiUrl}
+          nombreInicial={busqueda.trim()}
+          onRegistrado={alRegistrarInsumo}
+          onCerrar={() => setMostrarRegistro(false)}
+        />
+      )}
     </div>
   );
 };

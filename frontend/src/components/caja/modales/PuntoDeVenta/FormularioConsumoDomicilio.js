@@ -9,7 +9,8 @@ const FormularioConsumoDomicilio = ({
   zonaEnvioCosto,
   setZonaEnvioCosto,
   tarifasEnvio,
-  clienteAsignado
+  clienteAsignado,
+  sugerenciasTelefono = null
 }) => {
   return (
     <div className="w-full bg-slate-50 p-4 rounded-2xl border border-slate-200/60 shadow-inner animate-in fade-in duration-200 space-y-3">
@@ -31,6 +32,7 @@ const FormularioConsumoDomicilio = ({
               onChange={e => setTelefonoOrdenRapida(e.target.value.replace(/\D/g, ''))} 
               className="w-full bg-white rounded-xl py-3 pl-10 pr-3 text-xs md:text-sm font-bold outline-none border border-red-200 focus:border-red-400 placeholder-red-300 text-red-900 transition-all shadow-sm" 
            />
+           {sugerenciasTelefono}
         </div>
       )}
 

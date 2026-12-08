@@ -5,6 +5,7 @@ import {
   X, CheckCircle2, CopyPlus, Bell, Truck, PauseCircle // 👈 NUEVO: íconos para el botón "Surtir"
 } from 'lucide-react';
 import { apiFetch } from '../../../utils/apiFetch';
+import PanelInsumosPorCompletar from './PanelInsumosPorCompletar';
 
 const GestorInsumos = ({ insumosDB, clasificaciones = [], apiUrl, refrescarDatos, showAlert, showConfirm }) => {
   const [nuevoInsumo, setNuevoInsumo] = useState({
@@ -201,6 +202,33 @@ const GestorInsumos = ({ insumosDB, clasificaciones = [], apiUrl, refrescarDatos
         }
       } catch(e) {}
     });
+  };
+
+  // 🆕 Reinicio masivo: pone en 0 TODOS los insumos (el servidor valida admin/gerente)
+  const [reiniciandoTodo, setReiniciandoTodo] = useState(false);
+  const reiniciarTodoElStock = () => {
+    if (reiniciandoTodo) return;
+    showConfirm(
+      "¿Poner TODO en 0?",
+      `Se pondrá en 0 el stock de los ${(insumosDB || []).length} insumos.\n\nNo se puede deshacer. Úsalo solo para empezar un conteo desde cero.`,
+      async () => {
+        setReiniciandoTodo(true);
+        try {
+          const res = await apiFetch(`${apiUrl}/insumos/reiniciar-todo`, { method: 'POST' });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok) {
+            showAlert("Inventario en 0", `Se reiniciaron ${data.insumosReiniciados ?? 0} insumos.`, "success");
+            refrescarDatos();
+          } else {
+            showAlert("Aviso", data.error || "No se pudo reiniciar el inventario.", "error");
+          }
+        } catch (e) {
+          showAlert("Error", "Problema de conexión al reiniciar el inventario.", "error");
+        } finally {
+          setReiniciandoTodo(false);
+        }
+      }
+    );
   };
 
   // 👇 NUEVO: Abre el modal de Surtir y recupera el borrador guardado (si quedó pausado)
@@ -454,7 +482,7 @@ const GestorInsumos = ({ insumosDB, clasificaciones = [], apiUrl, refrescarDatos
 
   return (
     <div className="space-y-8 animate-in slide-in-from-bottom-4 relative">
-      
+      <PanelInsumosPorCompletar insumosDB={insumosDB} onCompletar={prepararEdicionInsumo} />
       {/* ALERTA DE INSUMOS CRÍTICOS — ahora solo aparece si activaste el switch
           de un insumo y su stock ya cruzó el mínimo configurado. Vacío por defecto. */}
       {insumosCriticos.length > 0 && (
@@ -697,11 +725,11 @@ const GestorInsumos = ({ insumosDB, clasificaciones = [], apiUrl, refrescarDatos
       <div className="bg-white p-4 md:p-8 rounded-[30px] shadow-sm border border-slate-200">
         
         {/* ENCABEZADO Y CONTROLES DE AUDITORÍA */}
-        <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center mb-6 gap-4 border-b border-slate-100 pb-4">
-          <h3 className="text-xl font-bold text-slate-800">Catálogo y Existencias</h3>
+        <div className="flex flex-wrap justify-between items-center mb-6 gap-4 border-b border-slate-100 pb-4">
+          <h3 className="text-xl font-bold text-slate-800 whitespace-nowrap">Catálogo y Existencias</h3>
 
           {/* 👇 NUEVO: Buscador rápido de la tabla principal de insumos */}
-          <div className="relative w-full xl:max-w-xs">
+          <div className="relative w-full sm:flex-1 sm:min-w-[220px] xl:max-w-xs">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
             <input
               type="text"
@@ -712,7 +740,7 @@ const GestorInsumos = ({ insumosDB, clasificaciones = [], apiUrl, refrescarDatos
             />
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-2 w-full xl:w-auto">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-end gap-2 w-full lg:w-auto">
             {!auditoriaActiva ? (
               <button onClick={solicitarInventario} className="flex-1 sm:flex-none bg-slate-800 text-white px-5 py-3 rounded-xl font-black flex justify-center items-center gap-2 hover:bg-slate-900 transition shadow-lg">
                 <AlertTriangle size={18} className="text-yellow-400"/> Solicitar a Caja
@@ -734,6 +762,15 @@ const GestorInsumos = ({ insumosDB, clasificaciones = [], apiUrl, refrescarDatos
             {/* 👇 NUEVO: Botón "Surtir" — lleva insumos de bodega al mostrador, aplicando todo de golpe */}
             <button onClick={abrirModalSurtido} className="flex-1 sm:flex-none bg-teal-600 text-white px-5 py-3 rounded-xl font-black flex justify-center items-center gap-2 hover:bg-teal-700 transition active:scale-95 shadow-lg shadow-teal-500/30">
               <Truck size={18} /> Surtir
+            </button>
+
+            {/* 🆕 Reinicio masivo de stock */}
+            <button
+              onClick={reiniciarTodoElStock}
+              disabled={reiniciandoTodo || (insumosDB || []).length === 0}
+              className="flex-1 sm:flex-none whitespace-nowrap bg-white text-red-600 border-2 border-red-200 px-5 py-3 rounded-xl font-black flex justify-center items-center gap-2 hover:bg-red-50 transition active:scale-95 disabled:opacity-50"
+            >
+              <RotateCcw size={18} className={reiniciandoTodo ? 'animate-spin' : ''} /> {reiniciandoTodo ? 'Reiniciando…' : 'Todo en 0'}
             </button>
           </div>
         </div>

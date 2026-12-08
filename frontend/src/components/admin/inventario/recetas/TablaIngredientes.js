@@ -1,7 +1,7 @@
 import React from 'react';
 import { Trash2 } from 'lucide-react';
 
-const TablaIngredientes = ({ recetaItems, insumosDB, productos, eliminarItemReceta, formatearCantidadVisual }) => {
+const TablaIngredientes = ({ recetaItems, insumosDB, productos, subRecetasDB = [], eliminarItemReceta, formatearCantidadVisual }) => {
   return (
     <div className="border rounded-2xl overflow-x-auto mb-6">
         <table className="w-full text-left border-collapse min-w-max">
@@ -48,14 +48,11 @@ const TablaIngredientes = ({ recetaItems, insumosDB, productos, eliminarItemRece
                     let unidadSub = 'PZ';
                     let rendSub = 1;
                     
-                    const prodRef = productos.find(p => Number(p.id) === Number(item.sub_producto_id));
-                    if (prodRef) {
-                        rendSub = Number(prodRef.rendimiento) || 1;
-                        if (prodRef.opciones) {
-                            const ops = typeof prodRef.opciones === 'string' ? JSON.parse(prodRef.opciones) : prodRef.opciones;
-                            const opt = ops.find(o => o.categoria === 'UnidadRendimiento');
-                            if (opt) unidadSub = opt.nombre;
-                        }
+                    const subRef = subRecetasDB.find(s => Number(s.id) === Number(item.sub_producto_id));
+                    if (subRef) {
+                        rendSub = Number(subRef.rendimiento) || 1;
+                        unidadSub = subRef.unidad_rendimiento || 'PZ';
+                        if (!nombreItem) nombreItem = subRef.nombre;
                     }
                     
                     if (Number(item.cantidad_usada) === rendSub) {

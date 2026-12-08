@@ -587,3 +587,30 @@ exports.cerrarTurnosVencidos = async (io = null) => {
     console.error('🚨 Error en el cierre automático de turnos:', error);
   }
 };
+
+// 💵 Solo actualiza el fondo del cajero (apertura de turno). Nunca toca perfil, rol ni PIN.
+exports.actualizarFondoUsuario = async (req, res) => {
+  const empresaId = req.empresa_id;
+  const id = Number.parseInt(req.params.id, 10);
+  const monto = Number(req.body?.fondo_actual);
+
+  if (!empresaId) return res.status(400).json({ error: 'Empresa no identificada.' });
+  if (!Number.isInteger(id)) return res.status(400).json({ error: 'Usuario no válido.' });
+  if (!Number.isFinite(monto) || monto < 0) return res.status(400).json({ error: 'Fondo inválido.' });
+
+  try {
+    const result = await db.query(
+      'UPDATE usuarios SET fondo_actual = $1 WHERE id = $2 AND empresa_id = $3 RETURNING id, fondo_actual',
+      [monto, id, empresaId]
+    );
+    if (result.rows.length === 0) return res.status(404).json({ error: 'Usuario no encontrado.' });
+
+    const io = req.app.get('io');
+    if (io) io.to(`empresa_${empresaId}`).emit('usuario_actualizado', result.rows[0]); // 🔒 solo su empresa
+
+    res.json(result.rows[0]);
+  } catch (error) {
+    console.error('[usuarios] actualizarFondoUsuario:', error.message);
+    res.status(500).json({ error: 'No se pudo guardar el fondo del cajero.' });
+  }
+};

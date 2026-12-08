@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Printer, Edit, MapPin, Phone, User, Clock, Trash2, AlertTriangle, Eye } from 'lucide-react';  
+import { Printer, Edit, MapPin, Phone, User, Clock, Trash2, AlertTriangle, Eye } from 'lucide-react';
+import { leerContactoPedido } from '../../../../utils/pedidoContacto';
 
 const RenglonPedidoHistorial = ({
   pedido,
@@ -21,42 +22,9 @@ const RenglonPedidoHistorial = ({
   } catch (e) {}  
 
   const procesarDireccionYContacto = () => {
-    let dirPura = pedido.direccion_entrega || '';
-    let telefonoExtraido = pedido.cliente_telefono || '';
-    
-    let nombreBD = pedido.cliente_nombre ? pedido.cliente_nombre.trim() : '';
-    let clienteExtraido = (nombreBD && nombreBD !== 'Invitado') ? nombreBD : 'Invitado';  
-
-    if (dirPura.includes('A NOMBRE DE:')) {
-      const match = dirPura.match(/A NOMBRE DE:\s*([^|]+)/i);
-      if (match && match[1]) {
-        const nombreTicket = match[1].trim();
-        if (clienteExtraido === 'Invitado' || nombreTicket.length > clienteExtraido.length) {
-          clienteExtraido = nombreTicket;
-        }
-      }
-    }  
-
-    if (dirPura.includes('TEL:')) {
-      const matchTel = dirPura.match(/TEL:\s*(\d+)/i);
-      if (matchTel && matchTel[1] && !telefonoExtraido) {
-        telefonoExtraido = matchTel[1].trim();
-      }
-    }  
-
-    dirPura = dirPura
-      .replace(/TEL:\s*\d*/gi, '')
-      .replace(/PEDIDO POR TELÉFONO - CONTACTO:\s*\d*/gi, '')
-      .replace(/A NOMBRE DE:\s*([^|]+)/gi, '')
-      .replace(/\[.*?\]/g, '')
-      .split('|')
-      .map(p => p.trim())
-      .filter(p => p.length > 0)
-      .join(', ')
-      .trim();  
-
-    return { direccionLimpia: dirPura, telefono: telefonoExtraido, cliente: clienteExtraido };
-  };   
+    const c = leerContactoPedido(pedido);
+    return { direccionLimpia: c.direccion, telefono: c.telefono, cliente: c.nombre };
+  };
 
   const { direccionLimpia, telefono, cliente } = procesarDireccionYContacto();  
 

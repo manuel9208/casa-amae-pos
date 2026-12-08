@@ -10,10 +10,13 @@ import { useCajaCentral } from './caja/useCajaCentral';
 import ModalPagoMayoreo from './caja/modales/ModalPagoMayoreo';
 // 👇 IMPORTACIÓN DEL NUEVO MODAL DE AUDITORÍA EN CAJA
 import ModalInventarioCaja from './caja/modales/ModalInventarioCaja';
+import ModalCapturaRecetas from './caja/modales/ModalCapturaRecetas'; // 🧪 captura de recetas
+import { useCapturaRecetas, avisarCambioCapturas } from '../hooks/useCapturaRecetas';
 import { apiFetch } from '../utils/apiFetch';
 import { useSonidosCaja } from './caja/useSonidosCaja'; // 🔔 sonidos de pedido nuevo y mensaje de WhatsApp
 import ChatWhatsAppCaja from './caja/ChatWhatsAppCaja'; // 🆕 Chat de WhatsApp (Human Handoff)
 import ModalEnvioTicketWhatsApp from './caja/modales/ModalEnvioTicketWhatsApp'; // 🧾 ¿Enviar ticket por WhatsApp?
+import { useLineasWhatsAppCaja } from './caja/hooks/useLineasWhatsAppCaja'; // 📱 alta de líneas desde Caja
 
 const Caja = ({ user, onLogout, onGoToKiosco }) => {
   const c = useCajaCentral(user, onLogout, onGoToKiosco);
@@ -22,10 +25,28 @@ const Caja = ({ user, onLogout, onGoToKiosco }) => {
   // 👇 NUEVOS ESTADOS DE AUDITORÍA
   const [auditoriaActiva, setAuditoriaActiva] = useState(null);
   const [modalInventarioCaja, setModalInventarioCaja] = useState(false);
+  const [modalCapturaRecetas, setModalCapturaRecetas] = useState(false); // 🧪
+  const capturasReceta = useCapturaRecetas(apiUrl, { intervaloMs: 30000 }); // 🧪 el socket avisa al instante; esto es respaldo
+
+  const guardarCapturaReceta = async (itemId, datos) => {
+    await capturasReceta.guardarCaptura(itemId, datos); // si falla, el modal muestra el error
+    c.setAlertaCaja({
+      titulo: datos.enviar ? 'Enviada a Gerencia' : 'Progreso guardado',
+      mensaje: datos.enviar ? 'La gerencia revisará la receta.' : 'Puedes continuar más tarde.',
+      tipo: 'success'
+    });
+  };
   const [solicitudInsumoCocina, setSolicitudInsumoCocina] = useState(null); // 🆕 Pedir Insumo
   const [mostrandoMotivoRechazo, setMostrandoMotivoRechazo] = useState(false); // 🆕 Mini-form de motivo
   const [motivoRechazo, setMotivoRechazo] = useState(''); // 🆕 Texto que escribe el cajero
   const socketRef = useRef(null); // 🆕 Para poder emitir la respuesta a Cocina
+
+  // 📱 Líneas de WhatsApp: el servidor decide si se cumplen los filtros de Configuración IA
+  const { puedeVincular: puedeVincularWhatsApp } = useLineasWhatsAppCaja(apiUrl);
+  const { vistaActiva, setVistaActiva } = c;
+  useEffect(() => {
+    if (!puedeVincularWhatsApp && vistaActiva === 'whatsapp_lineas') setVistaActiva('comandas');
+  }, [puedeVincularWhatsApp, vistaActiva, setVistaActiva]);
 
   // 🔔 Sonidos de Caja
   const { sonar } = useSonidosCaja();
@@ -56,8 +77,14 @@ const Caja = ({ user, onLogout, onGoToKiosco }) => {
       auth: { empresa_slug: process.env.REACT_APP_EMPRESA_SLUG } // 🆕 identifica la empresa dueña del socket
     });
     socketRef.current = socket; // 🆕 Referencia para responder la solicitud de insumo
+    // Junta los avisos que llegan seguidos (nuevo_pedido + catalogo_actualizado...) en UNA sola recarga
+    let timerRecarga = null;
     const actualizarPantalla = () => {
-      if (cargarDataDinamica) cargarDataDinamica();
+      if (timerRecarga) clearTimeout(timerRecarga);
+      timerRecarga = setTimeout(() => {
+        timerRecarga = null;
+        if (cargarDataDinamica) cargarDataDinamica();
+      }, 400);
     };
 
     socket.on('nuevo_pedido', actualizarPantalla);
@@ -72,6 +99,9 @@ const Caja = ({ user, onLogout, onGoToKiosco }) => {
     // 👇 ESCUCHAMOS EL EVENTO DE AUDITORÍA PARA MOSTRAR/OCULTAR EL BOTÓN
     socket.on('auditoria_actualizada', cargarAuditoria);
 
+    // 🧪 Captura de recetas: el servidor avisa solo a la sala de esta empresa
+    socket.on('capturas_receta_actualizadas', avisarCambioCapturas);
+
     // 🆕 Omnicanal: reenvía el evento (ya filtrado por la sala de la empresa) al chat de WhatsApp
     socket.on('omnichannel_actualizado', (payload) => {
       window.dispatchEvent(new CustomEvent('omnichannel_actualizado', { detail: payload }));
@@ -83,7 +113,10 @@ const Caja = ({ user, onLogout, onGoToKiosco }) => {
       setSolicitudInsumoCocina(payload);
     });
 
-    return () => socket.disconnect();
+    return () => {
+      if (timerRecarga) clearTimeout(timerRecarga);
+      socket.disconnect();
+    };
     }, [apiUrl, cargarDataDinamica]);
 
     // 🆕 PEDIR INSUMO: responde a Cocina (Aceptar/Rechazar). Cero registro en BD.
@@ -124,6 +157,7 @@ const Caja = ({ user, onLogout, onGoToKiosco }) => {
         setOperadorActual={c.setOperadorActual}
         configGlobal={c.configGlobal}
         onLogout={onLogout}
+        apiUrl={c.apiUrl}
       />  
       <div className="flex flex-col h-screen bg-slate-50 font-sans text-slate-800 relative print:hidden overflow-hidden">
         <TopNavCaja
@@ -146,7 +180,11 @@ const Caja = ({ user, onLogout, onGoToKiosco }) => {
           // 👇 PROPS NUEVOS PASADOS AL NAVBAR
           auditoriaActiva={auditoriaActiva}
           setModalInventarioCaja={setModalInventarioCaja}
+          capturasRecetaPendientes={capturasReceta.pendientesCaja.length}
+          abrirCapturaRecetas={() => setModalCapturaRecetas(true)}
           usaCocina={c.usaCocina}
+          modoReparto={c.modoReparto}
+          puedeVincularWhatsApp={puedeVincularWhatsApp}
         />  
         <main className="flex-1 overflow-y-auto">
           <VistasCaja
@@ -190,8 +228,11 @@ const Caja = ({ user, onLogout, onGoToKiosco }) => {
             pedidosAuditados={c.pedidosAuditados}
             apiUrl={c.apiUrl}
             usaCocina={c.usaCocina}
+            modoReparto={c.modoReparto}
             abrirModalAgregarPlatillo={c.abrirModalAgregarPlatillo}
             puedeAgregarPlatillo={c.puedeAgregarPlatillo}
+            puedeVincularWhatsApp={puedeVincularWhatsApp}
+            setAlertaCaja={c.setAlertaCaja}
           />
         </main>  
         <ModalesCaja
@@ -278,6 +319,8 @@ const Caja = ({ user, onLogout, onGoToKiosco }) => {
           modalMermas={c.modalMermas}
           setModalMermas={c.setModalMermas}
           combosActivos={c.combosActivos}
+          modoReparto={c.modoReparto}
+          usaCocina={c.usaCocina}
         />  
         
         {/* MODAL EXCLUSIVO PARA MAYOREO (B2B) */}
@@ -316,6 +359,16 @@ const Caja = ({ user, onLogout, onGoToKiosco }) => {
             auditoriaActiva={auditoriaActiva}
             cerrarModal={() => setModalInventarioCaja(false)}
             showAlert={(t, m, tip) => c.setAlertaCaja({titulo: t, mensaje: m, tipo: tip})}
+          />
+        )}
+
+        {/* 🧪 CAPTURA DE RECETAS (Caja mide a ciegas lo que usa en cada receta) */}
+        {modalCapturaRecetas && (
+          <ModalCapturaRecetas
+            items={capturasReceta.pendientesCaja}
+            insumosDB={c.insumosDB}
+            onGuardar={guardarCapturaReceta}
+            onCerrar={() => setModalCapturaRecetas(false)}
           />
         )}
 

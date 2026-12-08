@@ -2,6 +2,8 @@ const db = require('../config/db');
 const { metodoAsistenciaActivo, validarUbicacionServidor, asegurarColumnasUbicacion } = require('../utils/asistenciaHelper');
 const { validarAccesoMDM } = require('../utils/mdmValidator');
 const { sanitizarCliente, sanitizarEmpleadoPreLogin } = require('../utils/sanitizarCliente'); // 🔒 sin credenciales en respuestas públicas
+const { obtenerUsuarioDeSesion } = require('../utils/sesionUsuario');
+const { emitirToken } = require('../utils/sesionToken');
 
 exports.identificar = async (req, res) => {
   const { telefono } = req.body;
@@ -12,7 +14,7 @@ exports.identificar = async (req, res) => {
 
     const cliente = await db.query(`
       SELECT c.*,
-      EXISTS(SELECT 1 FROM credenciales_biometricas cb WHERE cb.cliente_id = c.id) as tiene_huella
+      EXISTS(SELECT 1 FROM credenciales_biometricas cb WHERE cb.cliente_id = c.id AND cb.empresa_id = c.empresa_id) as tiene_huella
       FROM clientes c WHERE telefono = $1 AND empresa_id = $2
     `, [telefono, empresaId]); // 🔒 FILTRO EMPRESA
 
@@ -142,6 +144,41 @@ exports.logout = async (req, res) => {
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: 'Error al cerrar sesión' });
+  }
+};
+
+// 🔐 Cambio de operador por PIN: lo valida el SERVIDOR y emite una sesión NUEVA del dueño del PIN.
+// Así cobros (cajero_id) y corte de caja quedan siempre a nombre de la misma persona.
+exports.desbloquearPorPin = async (req, res) => {
+  const empresaId = req.empresa_id;
+  const pin = String(req.body?.pin || '').trim();
+  try {
+    if (!/^\d{4}$/.test(pin)) return res.status(400).json({ error: 'El PIN debe tener 4 dígitos.' });
+
+    // Solo una terminal que ya tiene sesión válida de ESTA empresa puede cambiar de operador
+    const sesion = await obtenerUsuarioDeSesion(req);
+    if (sesion.estado === 'otra_empresa') return res.status(403).json({ error: 'Sesión de otra empresa.' });
+    if (sesion.estado !== 'ok') {
+      return res.status(401).json({ codigo: 'SESION_REQUERIDA', error: 'Sesión requerida. Cierra sesión y vuelve a entrar.' });
+    }
+
+    const r = await db.query(
+      'SELECT * FROM usuarios WHERE empresa_id = $1 AND pin IS NOT NULL AND pin::text = $2 LIMIT 2', // 🔒 FILTRO EMPRESA
+      [empresaId, pin]
+    );
+    if (r.rows.length === 0) return res.status(401).json({ error: 'PIN incorrecto.' });
+    if (r.rows.length > 1) {
+      return res.status(409).json({ error: 'Ese PIN lo comparten dos empleados. Pide al administrador que lo cambie.' });
+    }
+
+    const user = r.rows[0];
+    const token = emitirToken(user);
+    if (!token) return res.status(500).json({ error: 'El servidor no tiene configurada la seguridad de sesión.' });
+
+    return res.json({ usuario: sanitizarEmpleadoPreLogin(user), token }); // 🔒 sin password ni pin
+  } catch (error) {
+    console.error('Error al desbloquear por PIN:', error.message);
+    res.status(500).json({ error: 'No se pudo validar el PIN.' });
   }
 };
 

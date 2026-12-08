@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ShoppingBag, CheckCircle2, User, Save, MapPin, Mail, Calendar, Phone, Award, Lock, ShieldCheck, Fingerprint, Trash2 } from 'lucide-react';
 import { useBiometria } from '../../hooks/useBiometria'; 
 import { apiFetch } from '../../utils/apiFetch';
+import { useAvisoPrivacidad } from '../../hooks/useAvisoPrivacidad';
 
 const MisPedidos = ({ misPedidos, setPantallaActual, modificarPedido, clienteActivo, apiUrl, configGlobal }) => {
   const [tab, setTab] = useState('activas'); // 'activas' | 'finalizadas' | 'perfil'
@@ -34,6 +35,18 @@ const MisPedidos = ({ misPedidos, setPantallaActual, modificarPedido, clienteAct
   const hookBiometria = useBiometria(apiUrl, (titulo, mensaje, tipo) => {
       setMensajeHuella({ tipo: tipo === 'error' ? 'error' : 'success', texto: mensaje });
   });
+
+  // 🔒 Consentimiento de puntos / aviso de privacidad
+  const aviso = useAvisoPrivacidad(apiUrl, clienteActivo);
+  const [toastAviso, setToastAviso] = useState(null);
+
+  const alternarAviso = async () => {
+    const r = await aviso.cambiar(!aviso.aceptado);
+    setToastAviso(r.ok
+      ? { tipo: 'success', texto: r.aceptado ? 'Acumulación de puntos activada.' : 'Acumulación de puntos desactivada.' }
+      : { tipo: 'error', texto: r.error || 'No se pudo guardar tu preferencia.' });
+    setTimeout(() => setToastAviso(null), 3500);
+  };
 
   useEffect(() => {
     if (clienteActivo) {
@@ -309,6 +322,14 @@ const MisPedidos = ({ misPedidos, setPantallaActual, modificarPedido, clienteAct
 
   return (
     <div className="max-w-5xl mx-auto mt-6 sm:mt-10 animate-in fade-in pb-12 px-2">
+
+      {toastAviso && (
+        <div className="fixed top-6 left-1/2 -translate-x-1/2 z-[9999] pointer-events-none animate-in slide-in-from-top-4 fade-in">
+          <div className={`bg-white border-2 rounded-full shadow-2xl px-6 py-3 font-black text-sm ${toastAviso.tipo === 'error' ? 'border-red-500 text-red-600' : 'border-emerald-500 text-emerald-600'}`}>
+            {toastAviso.texto}
+          </div>
+        </div>
+      )}
       
       {/* HEADER DE BIENVENIDA Y PUNTOS */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 mb-8 bg-white p-6 sm:p-8 rounded-[32px] shadow-sm border border-slate-200">
@@ -433,6 +454,22 @@ const MisPedidos = ({ misPedidos, setPantallaActual, modificarPedido, clienteAct
               </button>
             </div>
             
+            {/* 🔒 CONSENTIMIENTO: PUNTOS Y AVISO DE PRIVACIDAD */}
+            <div className="pt-8 border-t border-slate-100 mt-8">
+              <div className="flex items-center justify-between gap-4 bg-slate-50 border border-slate-200 rounded-2xl p-5">
+                <div className="min-w-0">
+                  <p className="font-black text-slate-800 flex items-center gap-2"><Award size={18} className="text-blue-600" /> Acumulación de puntos y Aviso de Privacidad</p>
+                  <p className="text-xs font-bold text-slate-500 mt-1">
+                    {aviso.aceptado ? 'Activado: ganas puntos en cada compra pagada.' : 'Desactivado: tus compras no suman puntos.'}
+                  </p>
+                </div>
+                <button type="button" role="switch" aria-checked={aviso.aceptado} onClick={alternarAviso} disabled={aviso.guardando}
+                  className={`relative shrink-0 w-14 h-8 rounded-full transition-colors duration-200 disabled:opacity-50 ${aviso.aceptado ? 'bg-emerald-500' : 'bg-slate-300'}`}>
+                  <span className={`absolute top-1 left-1 w-6 h-6 bg-white rounded-full shadow-md transition-transform duration-200 ${aviso.aceptado ? 'translate-x-6' : 'translate-x-0'}`} />
+                </button>
+              </div>
+            </div>
+
             {/* 👇 SECCIÓN 2: SEGURIDAD Y BIOMETRÍA */}
             <div className="space-y-4 pt-8 border-t border-slate-100 mt-8">
               <h4 className="text-lg font-black text-slate-800 flex items-center gap-2"><ShieldCheck size={20} className="text-blue-600"/> Seguridad de la Cuenta</h4>

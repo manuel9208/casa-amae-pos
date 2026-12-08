@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { BellRing, MessageSquare, XCircle, DollarSign, Clock, CreditCard, Smartphone, Wallet, PlusCircle, Eye } from 'lucide-react';
 
+import { leerContactoPedido } from '../../utils/pedidoContacto';
 import VistaMesas from './vistas/mesas/GestorMesasPrincipal';
 import VistaConfirmar from './vistas/confirmar/GestorConfirmacionPrincipal';
 import VistaCobrar from './vistas/cobrar/GestorCobranzaPrincipal';
@@ -11,6 +12,7 @@ import VistaCorte from './vistas/corte/CorteCajaFinanciero';
 import VistaLiquidacionRep from './vistas/reparto/LiquidacionRepartidoresPrincipal';
 import VistaCocinaMini from './vistas/cocina_mini/MonitorCocinaKDS';
 import GestorComandasPrincipal from './vistas/comandas/GestorComandasPrincipal';
+import VistaLineasWhatsApp from './vistas/whatsapp/VistaLineasWhatsApp';
 
 const VistasCaja = (props) => {
   const {
@@ -48,21 +50,7 @@ const VistasCaja = (props) => {
     return <DollarSign size={16} />;
   };
 
-  const getTelefonoExtraido = (p) => {
-    let tel = p.cliente_telefono || p.cliente?.telefono || p.telefono;
-    if (!tel && typeof p.direccion_entrega === 'string') {
-      if (p.direccion_entrega.includes('TEL:')) {
-        tel = p.direccion_entrega.split('TEL:')[1].split('|')[0].trim();
-      } else if (p.direccion_entrega.includes('CONTACTO:')) {
-        tel = p.direccion_entrega.split('CONTACTO:')[1].split('|')[0].trim();
-      }
-    }
-    if (tel) {
-      const t = String(tel).trim();
-      if (t !== '' && t !== 'null' && t !== 'undefined') return t;
-    }
-    return null;
-  };
+  const getTelefonoExtraido = (p) => leerContactoPedido(p).telefono || null;
 
   const renderItemsConfirmacion = (carritoRaw) => {
     if (!carritoRaw) return null;
@@ -411,6 +399,7 @@ const VistasCaja = (props) => {
             renderBotonAgregarExtra={renderBotonAgregarExtra}
             renderBotonAgregarPlatillo={renderBotonAgregarPlatillo}
             empleadosPOS={empleadosPOS}
+            modoReparto={props.modoReparto}
           />
         )}
         
@@ -452,6 +441,10 @@ const VistasCaja = (props) => {
           />
         )}
         
+        {vistaActiva === 'whatsapp_lineas' && props.puedeVincularWhatsApp && (
+          <VistaLineasWhatsApp apiUrl={apiUrl} setAlertaCaja={props.setAlertaCaja} />
+        )}
+
         {vistaActiva === 'cocina_mini' && (
           <VistaCocinaMini 
             user={user} 

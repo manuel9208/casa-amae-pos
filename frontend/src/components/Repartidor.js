@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Navigation, LogOut, Layers, MapPin, Phone, MessageCircle, Banknote, ShoppingBag, CheckCircle2, AlertTriangle, Package, History, Eye, XCircle, User, Smartphone, PieChart } from 'lucide-react';
 import io from 'socket.io-client';
 import { apiFetch } from '../utils/apiFetch';
+import { leerContactoPedido } from '../utils/pedidoContacto';
 
 const Repartidor = ({ user, configGlobal, onLogout }) => {
     const [pedidosPool, setPedidosPool] = useState([]);
@@ -130,7 +131,7 @@ const Repartidor = ({ user, configGlobal, onLogout }) => {
         if (esDeuda) {
             setModalCobro(viaje);
             // Autoseleccionamos según la etiqueta inyectada
-            const esTransf = String(viaje.direccion_entrega || '').toUpperCase().includes('TRANSFERENCIA') || viaje.metodo_pago === 'Transferencia';
+            const esTransf = leerContactoPedido(viaje).sugiereTransferencia || viaje.metodo_pago === 'Transferencia';
             setTipoCobro(esTransf ? 'transferencia' : 'efectivo');
             setMontoEfectivo('');
             setMontoTransferencia('');
@@ -203,45 +204,17 @@ const Repartidor = ({ user, configGlobal, onLogout }) => {
         }
     };
 
-    const getInstruccionCobro = (dir) => {
-        if (!dir) return null;
-        const matchCobro = dir.match(/[[(](.*?(?:cambio|pagar).*?)[\])]/i);
-        return matchCobro ? matchCobro[1].trim() : null;
-    };
+    // Recibe el pedido completo (los pedidos nuevos traen instruccion_pago)
+    const getInstruccionCobro = (pedido) => leerContactoPedido(pedido).textoCobro;
 
-    // 👇 FIX APLICADO: Filtro Avanzado de Limpieza de Dirección (Salva a Google Maps)
-    const getDireccionLimpia = (dir) => {
-        if (!dir) return 'Dirección no especificada';
-        let dirPura = dir
-            .replace(/[[(].*?(?:cambio|pagar).*?[\])]/gi, '') // Elimina instrucciones de cambio
-            .replace(/A NOMBRE DE:\s*([^|]+)/gi, '') // Elimina nombres inyectados
-            .replace(/(?:TEL:|TELÉFONO:|CONTACTO:)\s*[0-9\s-]*/gi, '') // Elimina teléfonos
-            .replace(/(?:📱\s*)?PAGO:\s*[a-zA-Z]+/gi, '') // 👈 FIX: Destruye el tag "📱 PAGO: TRANSFERENCIA"
-            .split('|').map(p => p.trim()).filter(p => p.length > 0).join(', ')
-            .trim();
-        
-        // Quitar comas residuales al principio o final
-        dirPura = dirPura.replace(/^,+|,+$/g, '').trim();
-        return dirPura || 'Dirección no especificada';
-    };
+    const getDireccionLimpia = (dir) => leerContactoPedido({ direccion_entrega: dir }).direccion || 'Dirección no especificada';
 
     const getNombreExtraido = (pedido) => {
-        let nombre = pedido.cliente_nombre || 'Cliente';
-        if (pedido.direccion_entrega && pedido.direccion_entrega.includes('A NOMBRE DE:')) {
-            const match = pedido.direccion_entrega.match(/A NOMBRE DE:\s*([^|]+)/i);
-            if (match && match[1]) nombre = match[1].trim();
-        }
-        return nombre;
+        const nombre = leerContactoPedido(pedido).nombre;
+        return nombre === 'Invitado' ? 'Cliente' : nombre;
     };
 
-    const getTelefonoExtraido = (pedido) => {
-        let tel = pedido.cliente_telefono || pedido.telefono || '';
-        if (!tel && pedido.direccion_entrega) {
-            const matchTel = pedido.direccion_entrega.match(/(?:TEL:|TELÉFONO:|CONTACTO:)\s*([0-9\s-]+)/i);
-            if (matchTel && matchTel[1]) tel = matchTel[1].trim();
-        }
-        return tel;
-    };
+    const getTelefonoExtraido = (pedido) => leerContactoPedido(pedido).telefono;
 
     const abrirMapaOriginal = (direccionBruta, ciudadContextoViaje) => {
         const dirLimpia = getDireccionLimpia(direccionBruta);
@@ -321,7 +294,7 @@ const Repartidor = ({ user, configGlobal, onLogout }) => {
                 ) : tabActiva === 'disponibles' ? (
                     <>
                         {pedidosPool.map(p => {
-                            const instruccionPool = getInstruccionCobro(p.direccion_entrega);
+                            const instruccionPool = getInstruccionCobro(p);
                             return (
                                 <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-3xl p-5 shadow-lg space-y-4 animate-in slide-in-from-bottom-4">
                                     <div className="flex justify-between items-start">
@@ -374,7 +347,7 @@ const Repartidor = ({ user, configGlobal, onLogout }) => {
                     <>
                         {misViajes.map(viaje => {
                             // 👇 FIX VISUAL: Filtros de pago inteligente para la ruta
-                            const tagTransferencia = String(viaje.direccion_entrega || '').toUpperCase().includes('TRANSFERENCIA') || viaje.metodo_pago === 'Transferencia';
+                            const tagTransferencia = leerContactoPedido(viaje).sugiereTransferencia || viaje.metodo_pago === 'Transferencia';
                             // 🛡️ FIX: 'Efectivo' aquí SIEMPRE significa que caja ya cobró antes de despachar.
                             // El repartidor solo debe cobrar si sigue 'Pendiente'/'Por Cobrar'.
                             const esCobroMixtoOPuroEfectivo = ['Pendiente', 'Por Cobrar'].includes(viaje.metodo_pago) && !tagTransferencia;
@@ -435,11 +408,11 @@ const Repartidor = ({ user, configGlobal, onLogout }) => {
                                             <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1"><MapPin size={10}/> Dirección de Envío</p>
                                             <p className="text-sm font-bold text-slate-300 mt-1 leading-snug">{getDireccionLimpia(viaje.direccion_entrega)}</p>
                                         </div>
-                                        {getInstruccionCobro(viaje.direccion_entrega) && (
+                                        {getInstruccionCobro(viaje) && (
                                             <div className="bg-amber-500/10 border border-amber-500/30 p-3 rounded-xl flex items-start gap-2 mt-2">
                                                 <Banknote size={16} className="text-amber-400 shrink-0 mt-0.5" />
                                                 <p className="text-xs font-black text-amber-400 uppercase tracking-wider leading-snug">
-                                                    {getInstruccionCobro(viaje.direccion_entrega)}
+                                                    {getInstruccionCobro(viaje)}
                                                 </p>
                                             </div>
                                         )}

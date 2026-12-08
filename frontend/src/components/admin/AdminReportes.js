@@ -12,7 +12,8 @@ import ReporteMermas from './reportes/ReporteMermas';
 import { apiFetch } from '../../utils/apiFetch';
 // 👇 FIX: Importamos 'CalendarDays' para que el sistema reconozca el icono
 import { BarChart3, History, Fuel, ShoppingCart, Trash2, CalendarDays } from 'lucide-react';
-import io from 'socket.io-client';
+import { useSocketEmpresa } from '../../hooks/useSocketEmpresa';
+import { fechaNegocioStr, ZONA_HORARIA_DEFECTO } from '../caja/utils/cajaFechas';
 // 💡 MEJORA #3: Exportación profesional de PDF (con logo) y CSV
 import { generarPDFReporte, generarCSVReporte } from './reportes/utils/exportadorReportes';
 
@@ -22,8 +23,8 @@ const AdminReportes = ({ apiUrl, showAlert }) => {
   const [vistaModulo, setVistaModulo] = useState('ventas');
   const [filtroActivo, setFiltroActivo] = useState('dia');
   
-  const [fechaCustom, setFechaCustom] = useState(new Date().toISOString().split('T')[0]);
-  const [fechaFin, setFechaFin] = useState(new Date().toISOString().split('T')[0]);
+  const [fechaCustom, setFechaCustom] = useState(() => fechaNegocioStr(ZONA_HORARIA_DEFECTO));
+  const [fechaFin, setFechaFin] = useState(() => fechaNegocioStr(ZONA_HORARIA_DEFECTO));
   
   const [clasificaciones, setClasificaciones] = useState([]);
   const [filtroClasificacion, setFiltroClasificacion] = useState('Todas');
@@ -72,20 +73,12 @@ const AdminReportes = ({ apiUrl, showAlert }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cargarReporte, filtroActivo, fechaCustom, vistaModulo]); 
 
-  useEffect(() => {
-    if (!apiUrl) return;
-    const baseUrl = apiUrl.replace('/api', '');
-    const socket = io(baseUrl, { transports: ['websocket', 'polling'] });
-    const triggerRefresh = () => {
-      if (vistaModulo === 'ventas' && filtroActivo !== 'rango') {
-        cargarReporte(filtroActivo, fechaCustom, fechaFin);
-      }
-    };
-    socket.on('nuevo_pedido', triggerRefresh);
-    socket.on('pedido_actualizado', triggerRefresh);
-    socket.on('pedido_eliminado', triggerRefresh);
-    return () => socket.disconnect();
-  }, [apiUrl, vistaModulo, filtroActivo, fechaCustom, fechaFin, cargarReporte]);
+  useSocketEmpresa({
+    apiUrl,
+    eventos: ['nuevo_pedido', 'pedido_actualizado', 'pedido_eliminado'],
+    alRecibir: () => cargarReporte(filtroActivo, fechaCustom, fechaFin),
+    activo: vistaModulo === 'ventas' && filtroActivo !== 'rango'
+  });
 
   const formaterMoneda = (cantidad) => {
     return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(cantidad || 0);

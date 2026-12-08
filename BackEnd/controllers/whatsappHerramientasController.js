@@ -12,6 +12,17 @@ const pedidoController = require('./pedidoController');
 const menuIA = require('../utils/menuIA');
 const { mensajePorEstado } = require('../utils/whatsappHelpers');
 
+// 🛵 Modo de reparto de ESTA empresa. Si no se puede leer, devuelve 'app' (comportamiento actual, con domicilio).
+exports.leerModoReparto = async (empresaId) => {
+    try {
+        const r = await db.query('SELECT modo_reparto FROM configuracion_operativa WHERE empresa_id = $1', [empresaId]);
+        return String(r.rows[0]?.modo_reparto || 'app');
+    } catch (e) {
+        console.error(`⚠️ [WA-IA] No se pudo leer modo_reparto (empresa ${empresaId}):`, e.message);
+        return 'app';
+    }
+};
+
 // =========================================================================
 // Declaración de herramientas en formato Gemini (functionDeclarations)
 // =========================================================================
@@ -210,6 +221,11 @@ exports.registrarPedido = async (empresaId, telefono, io, datosExtra = {}) => {
     const tipoConsumo = /domicilio/i.test(tipoTexto) ? 'Domicilio' : (/recoger|local|sucursal/i.test(tipoTexto) ? 'Recoger en Local' : null);
     if (!tipoConsumo) {
         return { ok: false, error: 'Falta saber si el pedido es para recoger en el local o a domicilio. Pregúntaselo al cliente.' };
+    }
+
+    // 🔒 Candado en servidor: un negocio sin servicio a domicilio nunca recibe pedidos a domicilio
+    if (tipoConsumo === 'Domicilio' && (await exports.leerModoReparto(empresaId)) === 'sin_domicilio') {
+        return { ok: false, error: 'BLOQUEADO: este negocio no tiene servicio a domicilio. Explícaselo al cliente con amabilidad y ofrécele recoger su pedido en el local (tipo_consumo "Recoger en Local").' };
     }
 
     const direccionCliente = limpiarCampo(datosExtra.direccion_entrega, 200);

@@ -40,6 +40,12 @@ exports.inicializarTablaConfigOperativa = async () => {
         ADD COLUMN IF NOT EXISTS criterio_presencia_cocina VARCHAR(20) DEFAULT 'asistencia';
     `);
 
+    // 🛵 Modo de reparto: 'app' | 'asistido' | 'externo' | 'sin_domicilio'
+    await db.query(`
+        ALTER TABLE configuracion_operativa
+        ADD COLUMN IF NOT EXISTS modo_reparto VARCHAR(20) DEFAULT 'app';
+    `);
+
     // 🆕 TENANT: garantiza 1 sola fila de config operativa por empresa
     // (reemplaza el singleton id=1 que usaba todo el sistema antes)
     await db.query(`
@@ -76,7 +82,7 @@ exports.obtenerConfigOperativa = async (req, res) => {
       result = await db.query('SELECT * FROM configuracion_operativa WHERE empresa_id = $1', [empresaId]); // 🔒 FILTRO EMPRESA
     }
 
-    const config = result.rows[0] || { usa_cocina: true, mesa_obligatoria: false, criterio_presencia_cocina: 'asistencia', empresa_id: empresaId };
+    const config = result.rows[0] || { usa_cocina: true, mesa_obligatoria: false, criterio_presencia_cocina: 'asistencia', modo_reparto: 'app', empresa_id: empresaId };
     res.json(config);
   } catch (error) {
     console.error("Error al obtener configuración operativa:", error);
@@ -108,21 +114,27 @@ exports.actualizarConfigOperativa = async (req, res) => {
     ? req.body.criterio_presencia_cocina
     : (actual.criterio_presencia_cocina || 'asistencia');
 
+    // 🛵 Modo de reparto (lista blanca)
+    const MODOS_REPARTO = ['app', 'asistido', 'externo', 'sin_domicilio'];
+    const modoReparto = MODOS_REPARTO.includes(req.body.modo_reparto)
+      ? req.body.modo_reparto
+      : (actual.modo_reparto || 'app');
+
     const result = await db.query(`
-    INSERT INTO configuracion_operativa (usa_cocina, mesa_obligatoria, criterio_presencia_cocina, actualizado_en, empresa_id)
-    VALUES ($1, $2, $3, NOW(), $4)
+    INSERT INTO configuracion_operativa (usa_cocina, mesa_obligatoria, criterio_presencia_cocina, modo_reparto, actualizado_en, empresa_id)
+    VALUES ($1, $2, $3, $4, NOW(), $5)
     ON CONFLICT (empresa_id) DO UPDATE SET
         usa_cocina = EXCLUDED.usa_cocina,
         mesa_obligatoria = EXCLUDED.mesa_obligatoria,
         criterio_presencia_cocina = EXCLUDED.criterio_presencia_cocina,
+        modo_reparto = EXCLUDED.modo_reparto,
         actualizado_en = NOW()
     RETURNING *
-    `, [isUsaCocina, isMesaObligatoria, isCriterioPresencia, empresaId]); // 🔒 FILTRO EMPRESA
+    `, [isUsaCocina, isMesaObligatoria, isCriterioPresencia, modoReparto, empresaId]); // 🔒 FILTRO EMPRESA
 
-    // Evento propio y sin ambigüedad: no colisiona con 'config_actualizada'
-    // ni con 'configuracion_actualizada' que ya existen en el sistema.
+    // 🔒 Solo a la sala de ESTA empresa (antes era io.emit global)
     const io = req.app.get('io');
-    if (io) io.emit('configuracion_operativa_actualizada');
+    if (io) io.to(`empresa_${empresaId}`).emit('configuracion_operativa_actualizada');
 
     res.json(result.rows[0]);
   } catch (error) {

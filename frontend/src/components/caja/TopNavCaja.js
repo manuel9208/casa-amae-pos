@@ -3,7 +3,7 @@ import io from 'socket.io-client';
 import {
   DollarSign, CheckCircle2, XCircle, ShoppingBag, Monitor,
   List, FileText, LogOut, Phone, PlusCircle, ChefHat, Bike,
-  Utensils, Map, Maximize, Trash2, Lock, Unlock, ClipboardList, ScanLine
+  Utensils, Map, Maximize, Trash2, Lock, Unlock, ClipboardList, ScanLine, QrCode
 } from 'lucide-react'; 
 
 import { useNFC } from '../../hooks/useNFC';
@@ -14,8 +14,10 @@ const TopNavCaja = ({
   user, onLogout, configGlobal, toggleEstadoNegocio,
   vistaActiva, setVistaActiva, pedidosPorConfirmar, pendientesDePago, listosParaEntregar,
   mesasPagadas, setModalCompraRapida, abrirIdentificador, pedidosEnReparto,
-  setModalComedor, setModalMermas, usaCocina = true,
-  auditoriaActiva, setModalInventarioCaja
+  setModalComedor, setModalMermas, usaCocina = true, modoReparto = 'app',
+  auditoriaActiva, setModalInventarioCaja,
+  capturasRecetaPendientes = 0, abrirCapturaRecetas,
+  puedeVincularWhatsApp = false
 }) => {
 
   const apiUrlLocal = process.env.REACT_APP_API_URL || (window.location.hostname === 'localhost' ? 'http://localhost:4000/api' : '/api');
@@ -256,6 +258,15 @@ const TopNavCaja = ({
                 </button>
             )}
 
+            {capturasRecetaPendientes > 0 && abrirCapturaRecetas && (
+                <button
+                onClick={abrirCapturaRecetas}
+                className="bg-violet-600 animate-pulse hover:bg-violet-700 text-white px-4 py-2.5 md:py-3 rounded-2xl font-black text-xs md:text-sm transition-all shadow-lg shadow-violet-500/40 active:scale-95 flex items-center justify-center gap-2 shrink-0 border-2 border-violet-400"
+                >
+                <ChefHat size={18} /> Capturar Recetas ({capturasRecetaPendientes})
+                </button>
+            )}
+
             <button
                 onClick={() => setModalComedor(true)}
                 className="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 px-3 md:px-4 py-2.5 md:py-3 rounded-2xl font-black text-xs md:text-sm transition-all flex items-center gap-2 active:scale-95 border border-indigo-200 shrink-0"
@@ -348,14 +359,21 @@ const TopNavCaja = ({
             <button onClick={() => setVistaActiva('entregas')} className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs md:text-sm transition-all whitespace-nowrap select-none active:scale-95 ${vistaActiva === 'entregas' ? 'bg-purple-600 text-white shadow-md' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'}`}>
                 <Monitor size={16} className="md:w-4 md:h-4"/> Entregas {listosParaEntregar.length > 0 && <span className="bg-white/30 px-1.5 rounded-md text-[10px] md:text-xs">{listosParaEntregar.length}</span>}
             </button>  
+            {puedeVincularWhatsApp && (
+              <button onClick={() => setVistaActiva('whatsapp_lineas')} className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs md:text-sm transition-all whitespace-nowrap select-none active:scale-95 ${vistaActiva === 'whatsapp_lineas' ? 'bg-green-600 text-white shadow-md' : 'bg-white text-green-700 border border-green-200 hover:bg-green-50'}`}>
+                <QrCode size={16} className="md:w-4 md:h-4"/> Líneas WhatsApp
+              </button>
+            )}
             {canVerCocina && usaCocina && (
               <button onClick={() => setVistaActiva('cocina_mini')} className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs md:text-sm transition-all whitespace-nowrap select-none active:scale-95 border ${vistaActiva === 'cocina_mini' ? 'bg-orange-100 text-orange-700 border-orange-300 shadow-inner' : 'bg-white text-orange-500 border-orange-200 hover:bg-orange-50'}`}>
                 <ChefHat size={16} className="md:w-4 md:h-4"/> KDS Cocina
               </button>
             )}  
-            <button onClick={() => setVistaActiva('liquidacion_reparto')} className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs md:text-sm transition-all whitespace-nowrap select-none active:scale-95 ${vistaActiva === 'liquidacion_reparto' ? 'bg-pink-600 text-white shadow-md' : 'bg-white text-pink-600 border border-pink-200 hover:bg-pink-50'}`}>
+            {(['app', 'asistido'].includes(modoReparto) || (pedidosEnReparto && pedidosEnReparto.length > 0)) && (
+              <button onClick={() => setVistaActiva('liquidacion_reparto')} className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs md:text-sm transition-all whitespace-nowrap select-none active:scale-95 ${vistaActiva === 'liquidacion_reparto' ? 'bg-pink-600 text-white shadow-md' : 'bg-white text-pink-600 border border-pink-200 hover:bg-pink-50'}`}>
                 <Bike size={16} className="md:w-4 md:h-4"/> Por Liquidar {pedidosEnReparto && pedidosEnReparto.length > 0 && <span className="bg-pink-500 text-white px-1.5 rounded-md shadow-sm text-[10px] md:text-xs">{pedidosEnReparto.length}</span>}
-            </button>  
+              </button>
+            )}
             {canCorte && (
                 <button onClick={() => setVistaActiva('corte')} className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs md:text-sm transition-all whitespace-nowrap select-none active:scale-95 ${vistaActiva === 'corte' ? 'bg-slate-800 text-white shadow-md' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'}`}>
                 <FileText size={16} className="md:w-4 md:h-4"/> Corte Caja

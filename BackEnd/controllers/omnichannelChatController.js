@@ -42,7 +42,7 @@ exports.listarChats = async (req, res) => {
     const canalListo = !!wa && (
       (wa.proveedor === 'meta' && wa.meta_phone_id && wa.meta_api_token) ||
       (wa.proveedor === '360dialog' && wa.dialog360_token) ||
-      (wa.proveedor === 'baileys' && baileysManager.estadoDe(empresaId).estado !== 'sin_sesion')
+      (wa.proveedor === 'baileys' && baileysManager.estadosDe(empresaId).some(l => l.estado !== 'sin_sesion'))
     );
     // Canal sin configurar (o Baileys, pendiente de su fase): la Caja no muestra la burbuja
     if (!canalListo) return res.json({ success: true, habilitado: false, ia_activa: false, chats: [], no_leidos: 0 });
@@ -51,7 +51,7 @@ exports.listarChats = async (req, res) => {
     const iaActiva = wa.ia_habilitada === true && iaRes.rows[0]?.tier_premium === true;
 
     const chatsRes = await db.query(`
-      SELECT id, telefono_cliente, nombre_cliente, pausa_ia, proveedor,
+      SELECT id, telefono_cliente, nombre_cliente, pausa_ia, proveedor, COALESCE(linea, 1) AS linea,
              ultimo_mensaje, ultimo_mensaje_cliente, COALESCE(no_leidos, 0) AS no_leidos,
              LEFT(COALESCE(mensajes -> -1 ->> 'contenido', ''), 80) AS ultimo_texto,
              mensajes -> -1 ->> 'rol' AS ultimo_rol
@@ -63,7 +63,12 @@ exports.listarChats = async (req, res) => {
     `, [empresaId]);
 
     const noLeidos = chatsRes.rows.reduce((acc, c) => acc + Number(c.no_leidos || 0), 0);
-    res.json({ success: true, habilitado: true, ia_activa: iaActiva, chats: chatsRes.rows, no_leidos: noLeidos });
+    const lineas = wa.proveedor === 'baileys'
+      ? baileysManager.estadosDe(empresaId)
+          .filter(l => l.estado !== 'sin_sesion')
+          .map(l => ({ linea: l.linea, numero: l.numero, estado: l.estado }))
+      : [{ linea: 1, numero: null, estado: 'conectado' }];
+    res.json({ success: true, habilitado: true, ia_activa: iaActiva, chats: chatsRes.rows, no_leidos: noLeidos, lineas });
   } catch (error) {
     console.error('🚨 Error en listarChats:', error.message);
     res.status(500).json({ success: false, error: 'No se pudo cargar la bandeja de WhatsApp.' });
@@ -81,7 +86,7 @@ exports.obtenerChat = async (req, res) => {
     const r = await db.query(`
       UPDATE omnichannel_chats SET no_leidos = 0
       WHERE id = $1 AND empresa_id = $2
-      RETURNING id, telefono_cliente, nombre_cliente, pausa_ia, proveedor, mensajes, ultimo_mensaje_cliente
+      RETURNING id, telefono_cliente, nombre_cliente, pausa_ia, proveedor, COALESCE(linea, 1) AS linea, mensajes, ultimo_mensaje_cliente
     `, [req.params.id, empresaId]);
     const row = r.rows[0];
     if (!row) return res.status(404).json({ success: false, error: 'Conversación no encontrada.' });
@@ -98,6 +103,7 @@ exports.obtenerChat = async (req, res) => {
         nombre_cliente: row.nombre_cliente,
         pausa_ia: row.pausa_ia,
         proveedor: row.proveedor,
+        linea: row.linea,
         ventana_abierta: ventanaAbierta(row.proveedor, row.ultimo_mensaje_cliente),
         mensajes
       }
@@ -124,7 +130,7 @@ exports.enviarMensajeCajero = async (req, res) => {
     if (!texto) return res.status(400).json({ success: false, error: 'Escribe un mensaje.' });
 
     const chatRes = await db.query(
-      `SELECT id, telefono_cliente, proveedor, ultimo_mensaje_cliente
+      `SELECT id, telefono_cliente, proveedor, ultimo_mensaje_cliente, linea
        FROM omnichannel_chats WHERE id = $1 AND empresa_id = $2`,
       [req.params.id, empresaId]
     );
@@ -143,7 +149,7 @@ exports.enviarMensajeCajero = async (req, res) => {
     const cfg = cfgRes.rows[0];
     if (!cfg) return res.status(409).json({ success: false, error: 'El canal de WhatsApp no está configurado.' });
 
-    const enviado = await enviarTextoPorProveedor(cfg, chat.telefono_cliente, texto);
+    const enviado = await enviarTextoPorProveedor({ ...cfg, linea: chat.linea }, chat.telefono_cliente, texto);
     if (!enviado) {
       return res.status(502).json({
         success: false,

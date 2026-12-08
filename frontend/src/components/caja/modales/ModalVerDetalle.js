@@ -1,39 +1,14 @@
 import React from 'react';
 import { ShoppingBag, XCircle, Clock, MapPin, Wallet, Banknote, Bike } from 'lucide-react';
+import { leerContactoPedido } from '../../../utils/pedidoContacto';
 
 const ModalVerDetalle = ({ modalVerDetalle, setModalVerDetalle }) => {
   if (!modalVerDetalle) return null;
 
-  // 1. Extraer y limpiar dirección e instrucciones de cobro inteligentemente
-  const procesarDireccion = () => {
-    let dirPura = modalVerDetalle.direccion_entrega || '';
-    let instruccionCobro = '';
-
-    // 👇 FIX: Regex mejorada para atrapar [...] o (...) que contengan "cambio" o "pagar"
-    const matchCobro = dirPura.match(/[[(](.*?(?:cambio|pagar).*?)[\])]/i);
-    if (matchCobro && matchCobro[1]) {
-      instruccionCobro = matchCobro[1].trim();
-    }
-
-    dirPura = dirPura
-      .replace(/[[(].*?(?:cambio|pagar).*?[\])]/gi, '') // Elimina la instrucción de la dirección
-      .replace(/TEL:\s*\d*/gi, '')
-      .replace(/PEDIDO POR TELÉFONO - CONTACTO:\s*\d*/gi, '')
-      .replace(/A NOMBRE DE:\s*([^|]+)/gi, '')
-      .split('|')
-      .map(parte => parte.trim())
-      .filter(parte => parte.length > 0)
-      .join(', ')
-      .trim();
-
-    if (dirPura.toLowerCase() === 'pendiente de dirección') {
-      dirPura = '';
-    }
-
-    return { direccionLimpia: dirPura, instruccionCobro };
-  };
-
-  const { direccionLimpia, instruccionCobro } = procesarDireccion();
+  // 1. Contacto, dirección e instrucción de cobro desde la utilidad única
+  const contacto = leerContactoPedido(modalVerDetalle);
+  const direccionLimpia = String(contacto.direccion || '').toLowerCase() === 'pendiente de dirección' ? '' : (contacto.direccion || '');
+  const instruccionCobro = contacto.textoCobro || '';
 
   // 2. Formatear la hora
   const obtenerHoraFormateada = (fechaStr) => {
@@ -67,7 +42,7 @@ const ModalVerDetalle = ({ modalVerDetalle, setModalVerDetalle }) => {
             </div>
             <div>
               <h2 className="text-xl md:text-2xl font-black text-slate-800">Detalle de Orden</h2>
-              <p className="text-xs md:text-sm font-bold text-slate-500">#{modalVerDetalle.numero_pedido} - {modalVerDetalle.cliente_nombre || 'Invitado'}</p>
+              <p className="text-xs md:text-sm font-bold text-slate-500">#{modalVerDetalle.numero_pedido} - {contacto.nombre || 'Invitado'}</p>
             </div>
           </div>
           <button onClick={() => setModalVerDetalle(null)} className="bg-slate-100 hover:bg-red-100 text-slate-500 hover:text-red-500 p-2 md:p-2.5 rounded-full transition active:scale-95">
